@@ -73,7 +73,7 @@ def test_secondary_event_is_delivered_to_primary(
     assert event.event_id not in secondary.received_events
 
 
-def test_duplicate_event_delivery_is_rejected(
+def test_duplicate_event_delivery_is_idempotently_accepted(
     event_managers,
     event_exchange,
 ):
@@ -82,9 +82,10 @@ def test_duplicate_event_delivery_is_rejected(
     event = create_test_event(primary, "secondary")
 
     assert event_exchange.deliver(event) is True
+    assert event_exchange.deliver(event) is True
 
-    with pytest.raises(ValueError, match="Duplicate event"):
-        event_exchange.deliver(event)
+    assert len(secondary.received_events) == 1
+    assert event.event_id in secondary.received_events
 
 
 def test_invalid_event_object_is_rejected(event_exchange):

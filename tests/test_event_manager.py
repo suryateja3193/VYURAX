@@ -1,4 +1,3 @@
-
 import pytest
 
 from datetime import datetime, timedelta, timezone
@@ -40,14 +39,48 @@ def test_modified_payload_is_rejected():
         receiver.receive_event(event)
 
 
-def test_duplicate_event_is_rejected():
+def test_duplicate_event_is_idempotently_accepted():
+    receiver = EventManager("secondary", TEST_SECRET)
+    event = create_test_event()
+
+    assert receiver.receive_event(event) is True
+    assert receiver.receive_event(event) is True
+
+    assert len(receiver.received_events) == 1
+    assert len(receiver.received_event_fingerprints) == 1
+
+
+def test_duplicate_event_with_different_content_is_rejected():
+    receiver = EventManager("secondary", TEST_SECRET)
+
+    event = create_test_event()
+    assert receiver.receive_event(event) is True
+
+    modified_event = create_test_event()
+    modified_event.event_id = event.event_id
+    modified_event.payload["status"] = "healthy"
+    modified_event.signature = EventManager(
+        "primary", TEST_SECRET
+    )._calculate_signature(modified_event)
+
+    with pytest.raises(ValueError, match="different content"):
+        receiver.receive_event(modified_event)
+
+    assert len(receiver.received_events) == 1
+
+
+def test_invalid_signature_on_duplicate_event_is_rejected():
     receiver = EventManager("secondary", TEST_SECRET)
     event = create_test_event()
 
     assert receiver.receive_event(event) is True
 
-    with pytest.raises(ValueError):
+    event.signature = "0" * 64
+
+    with pytest.raises(ValueError, match="authentication failed"):
         receiver.receive_event(event)
+
+    assert len(receiver.received_events) == 1
 
 
 def test_wrong_destination_is_rejected():
@@ -112,4 +145,3 @@ def test_same_source_and_target_formation_is_rejected():
 def test_weak_shared_secret_is_rejected():
     with pytest.raises(ValueError):
         EventManager("primary", b"weak-secret")
-

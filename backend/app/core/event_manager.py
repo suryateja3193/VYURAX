@@ -1,4 +1,3 @@
-
 import hashlib
 import hmac
 import json
@@ -6,6 +5,7 @@ import uuid
 
 from dataclasses import dataclass, field
 from datetime import datetime, timezone, timedelta
+from threading import RLock
 
 
 @dataclass
@@ -30,7 +30,8 @@ class EventManager:
     - HMAC-SHA256 message authentication.
     - Message integrity verification.
     - Timestamp freshness validation.
-    - Duplicate-event rejection.
+    - Idempotent duplicate-event handling.
+    - Conflicting event-ID reuse rejection.
     - Formation destination validation.
     """
 
@@ -53,7 +54,11 @@ class EventManager:
                 "Shared secret must contain at least 32 bytes."
             )
 
-        if max_clock_skew_seconds <= 0:
+        if (
+            not isinstance(max_clock_skew_seconds, int)
+            or isinstance(max_clock_skew_seconds, bool)
+            or max_clock_skew_seconds <= 0
+        ):
             raise ValueError(
                 "Clock skew must be greater than zero."
             )
@@ -63,6 +68,8 @@ class EventManager:
         self.max_clock_skew_seconds = max_clock_skew_seconds
 
         self.received_events: dict[str, SecurityEvent] = {}
+        self.received_event_fingerprints: dict[str, str] = {}
+        self._receive_lock = RLock()
 
     def _event_data(self, event: SecurityEvent) -> dict:
         """Return the canonical event fields used for authentication."""
@@ -94,6 +101,19 @@ class EventManager:
             hashlib.sha256,
         ).hexdigest()
 
+    def _event_fingerprint(self, event: SecurityEvent) -> str:
+        """Calculate a fingerprint of the complete authenticated event."""
+
+        canonical_data = json.dumps(
+            self._event_data(event),
+            sort_keys=True,
+            separators=(",", ":"),
+        ).encode("utf-8")
+
+        return hashlib.sha256(
+            canonical_data + event.signature.encode("utf-8")
+        ).hexdigest()
+
     def create_event(
         self,
         target_formation: str,
@@ -113,16 +133,20 @@ class EventManager:
                 "Target formation must be different from source."
             )
 
-        if not isinstance(layer_id, int) or not 1 <= layer_id <= 8:
+        if (
+            not isinstance(layer_id, int)
+            or isinstance(layer_id, bool)
+            or not 1 <= layer_id <= 8
+        ):
             raise ValueError("Layer ID must be between 1 and 8.")
 
-        if not event_type.strip():
+        if not isinstance(event_type, str) or not event_type.strip():
             raise ValueError("Event type cannot be empty.")
 
-        if not severity.strip():
+        if not isinstance(severity, str) or not severity.strip():
             raise ValueError("Severity cannot be empty.")
 
-        if not component_id.strip():
+        if not isinstance(component_id, str) or not component_id.strip():
             raise ValueError("Component ID cannot be empty.")
 
         if payload is not None and not isinstance(payload, dict):
@@ -145,7 +169,7 @@ class EventManager:
         return event
 
     def receive_event(self, event: SecurityEvent) -> bool:
-        """Authenticate and accept an incoming security event."""
+        """Authenticate and idempotently accept an incoming security event."""
 
         if not isinstance(event, SecurityEvent):
             raise ValueError("Invalid security event.")
@@ -159,13 +183,14 @@ class EventManager:
         if event.source_formation == self.local_formation:
             raise ValueError("Source and target formations must differ.")
 
-        if not event.event_id:
+        if not isinstance(event.event_id, str) or not event.event_id.strip():
             raise ValueError("Event ID cannot be empty.")
 
-        if event.event_id in self.received_events:
-            raise ValueError("Duplicate event rejected.")
-
-        if not isinstance(event.layer_id, int) or not 1 <= event.layer_id <= 8:
+        if (
+            not isinstance(event.layer_id, int)
+            or isinstance(event.layer_id, bool)
+            or not 1 <= event.layer_id <= 8
+        ):
             raise ValueError("Invalid layer ID.")
 
         if not all(
@@ -181,6 +206,12 @@ class EventManager:
         if not isinstance(event.payload, dict):
             raise ValueError("Invalid event payload.")
 
+        if not isinstance(event.timestamp, str):
+            raise ValueError("Invalid event timestamp.")
+
+        if not isinstance(event.signature, str) or not event.signature:
+            raise ValueError("Invalid event signature.")
+
         # Validate timestamp format and freshness.
         try:
             event_time = datetime.fromisoformat(event.timestamp)
@@ -191,8 +222,10 @@ class EventManager:
             current_time = datetime.now(timezone.utc)
 
             age = abs(
-                (current_time - event_time.astimezone(timezone.utc))
-                .total_seconds()
+                (
+                    current_time
+                    - event_time.astimezone(timezone.utc)
+                ).total_seconds()
             )
 
             if age > self.max_clock_skew_seconds:
@@ -203,8 +236,11 @@ class EventManager:
                 "Invalid or expired event timestamp."
             ) from exc
 
-        # Verify message authenticity and integrity.
-        expected_signature = self._calculate_signature(event)
+        # Authenticate before checking whether this is a duplicate.
+        try:
+            expected_signature = self._calculate_signature(event)
+        except (TypeError, ValueError) as exc:
+            raise ValueError("Invalid event data.") from exc
 
         if not hmac.compare_digest(
             expected_signature,
@@ -212,8 +248,31 @@ class EventManager:
         ):
             raise ValueError("Event authentication failed.")
 
-        # Accept the event only after all checks succeed.
-        self.received_events[event.event_id] = event
+        try:
+            fingerprint = self._event_fingerprint(event)
+        except (TypeError, ValueError) as exc:
+            raise ValueError("Invalid event data.") from exc
+
+        # Perform duplicate detection and storage atomically.
+        with self._receive_lock:
+            existing_fingerprint = self.received_event_fingerprints.get(
+                event.event_id
+            )
+
+            if existing_fingerprint is not None:
+                if not hmac.compare_digest(
+                    existing_fingerprint,
+                    fingerprint,
+                ):
+                    raise ValueError(
+                        "Event ID already exists with different content."
+                    )
+
+                # Identical authenticated retry: acknowledge without
+                # storing or processing the event again.
+                return True
+
+            self.received_events[event.event_id] = event
+            self.received_event_fingerprints[event.event_id] = fingerprint
 
         return True
-
