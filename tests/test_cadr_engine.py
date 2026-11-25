@@ -6,6 +6,10 @@ from backend.app.core.cadr_engine import (
     DefensiveStrategy,
     RotationStatus,
 )
+from backend.app.core.policy_validator import (
+    PolicyRule,
+    PolicyValidator,
+)
 
 
 def create_strategy(
@@ -13,19 +17,58 @@ def create_strategy(
     formation="primary",
     layer_id=1,
     verified=True,
+    enforcement_method="SECURE_GATEWAY",
+    parameters=None,
 ):
+    if parameters is None:
+        parameters = {"session_validation": True}
+
     return DefensiveStrategy(
         strategy_id=strategy_id,
         layer_id=layer_id,
         formation=formation,
-        enforcement_method="SECURE_GATEWAY",
-        parameters={"session_validation": True},
+        enforcement_method=enforcement_method,
+        parameters=parameters,
         verified=verified,
     )
 
 
+def create_policy_validator():
+    rules = [
+        PolicyRule(
+            formation="primary",
+            layer_id=1,
+            allowed_enforcement_methods={"SECURE_GATEWAY"},
+            required_parameters={"session_validation"},
+            forbidden_parameters=set(),
+        ),
+        PolicyRule(
+            formation="primary",
+            layer_id=2,
+            allowed_enforcement_methods={"SECURE_GATEWAY"},
+            required_parameters={"session_validation"},
+            forbidden_parameters=set(),
+        ),
+        PolicyRule(
+            formation="secondary",
+            layer_id=1,
+            allowed_enforcement_methods={"SECURE_GATEWAY"},
+            required_parameters={"session_validation"},
+            forbidden_parameters=set(),
+        ),
+    ]
+
+    return PolicyValidator(rules)
+
+
+def create_engine():
+    return CADREngine(
+        policy_validator=create_policy_validator()
+    )
+
+
 def create_engine_with_two_strategies():
-    engine = CADREngine()
+    engine = create_engine()
 
     first = create_strategy("strategy-A")
     second = create_strategy("strategy-B")
@@ -38,8 +81,18 @@ def create_engine_with_two_strategies():
     return engine, first, second
 
 
+def test_policy_validator_is_required():
+    with pytest.raises(TypeError):
+        CADREngine()
+
+
+def test_invalid_policy_validator_is_rejected():
+    with pytest.raises(ValueError):
+        CADREngine(None)
+
+
 def test_register_valid_strategy():
-    engine = CADREngine()
+    engine = create_engine()
     strategy = create_strategy("strategy-A")
 
     engine.register_strategy(strategy)
@@ -48,7 +101,7 @@ def test_register_valid_strategy():
 
 
 def test_duplicate_strategy_registration_is_rejected():
-    engine = CADREngine()
+    engine = create_engine()
 
     engine.register_strategy(create_strategy("strategy-A"))
 
@@ -57,7 +110,7 @@ def test_duplicate_strategy_registration_is_rejected():
 
 
 def test_invalid_layer_id_is_rejected():
-    engine = CADREngine()
+    engine = create_engine()
 
     strategy = create_strategy("invalid-layer", layer_id=9)
 
@@ -66,7 +119,7 @@ def test_invalid_layer_id_is_rejected():
 
 
 def test_invalid_formation_is_rejected():
-    engine = CADREngine()
+    engine = create_engine()
 
     strategy = create_strategy("invalid-formation")
     strategy.formation = "unknown"
@@ -76,7 +129,7 @@ def test_invalid_formation_is_rejected():
 
 
 def test_unverified_strategy_cannot_be_activated():
-    engine = CADREngine()
+    engine = create_engine()
 
     strategy = create_strategy(
         "strategy-A",
@@ -89,8 +142,25 @@ def test_unverified_strategy_cannot_be_activated():
         engine.activate_initial_strategy("strategy-A")
 
 
+def test_strategy_violating_policy_cannot_be_activated():
+    engine = create_engine()
+
+    strategy = create_strategy(
+        "strategy-A",
+        enforcement_method="UNAPPROVED_GATEWAY",
+    )
+
+    engine.register_strategy(strategy)
+
+    with pytest.raises(ValueError, match="Policy validation failed"):
+        engine.activate_initial_strategy("strategy-A")
+
+    assert strategy.status == RotationStatus.INACTIVE
+    assert engine.active_strategies == {}
+
+
 def test_successful_initial_activation():
-    engine = CADREngine()
+    engine = create_engine()
     strategy = create_strategy("strategy-A")
 
     engine.register_strategy(strategy)
@@ -101,7 +171,7 @@ def test_successful_initial_activation():
 
 
 def test_second_initial_activation_is_rejected():
-    engine = CADREngine()
+    engine = create_engine()
 
     first = create_strategy("strategy-A")
     second = create_strategy("strategy-B")
@@ -127,8 +197,31 @@ def test_successful_strategy_rotation():
     assert engine.rotation_history[-1].success is True
 
 
+def test_policy_violating_target_strategy_cannot_rotate():
+    engine = create_engine()
+
+    first = create_strategy("strategy-A")
+    second = create_strategy(
+        "strategy-B",
+        enforcement_method="UNAPPROVED_GATEWAY",
+    )
+
+    engine.register_strategy(first)
+    engine.register_strategy(second)
+
+    engine.activate_initial_strategy("strategy-A")
+
+    with pytest.raises(ValueError, match="Policy validation failed"):
+        engine.rotate("strategy-A", "strategy-B")
+
+    assert first.status == RotationStatus.ACTIVE
+    assert second.status == RotationStatus.INACTIVE
+    assert engine.active_strategies[("primary", 1)] == "strategy-A"
+    assert engine.rotation_history == []
+
+
 def test_cross_layer_rotation_is_rejected():
-    engine = CADREngine()
+    engine = create_engine()
 
     first = create_strategy("strategy-A", layer_id=1)
     second = create_strategy("strategy-B", layer_id=2)
@@ -146,7 +239,7 @@ def test_cross_layer_rotation_is_rejected():
 
 
 def test_cross_formation_rotation_is_rejected():
-    engine = CADREngine()
+    engine = create_engine()
 
     first = create_strategy("strategy-A", formation="primary")
     second = create_strategy("strategy-B", formation="secondary")
@@ -163,7 +256,7 @@ def test_cross_formation_rotation_is_rejected():
 
 
 def test_unverified_target_strategy_cannot_be_activated():
-    engine = CADREngine()
+    engine = create_engine()
 
     first = create_strategy("strategy-A")
     second = create_strategy("strategy-B", verified=False)

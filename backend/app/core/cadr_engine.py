@@ -35,7 +35,13 @@ class RotationRecord:
 class CADREngine:
     VALID_FORMATIONS = {"primary", "secondary"}
 
-    def __init__(self):
+    def __init__(self, policy_validator):
+        """Initialize CADR with a mandatory policy validator."""
+
+        if not callable(getattr(policy_validator, "validate", None)):
+            raise ValueError("A valid policy validator is required.")
+
+        self.policy_validator = policy_validator
         self.strategies: dict[str, DefensiveStrategy] = {}
         self.active_strategies: dict[tuple[str, int], str] = {}
         self.rotation_history: list[RotationRecord] = []
@@ -47,19 +53,29 @@ class CADREngine:
         if not isinstance(strategy, DefensiveStrategy):
             raise ValueError("Invalid defensive strategy.")
 
-        if not isinstance(strategy.strategy_id, str) or not strategy.strategy_id.strip():
+        if (
+            not isinstance(strategy.strategy_id, str)
+            or not strategy.strategy_id.strip()
+        ):
             raise ValueError("Strategy ID cannot be empty.")
 
         if strategy.strategy_id in self.strategies:
             raise ValueError("Strategy ID already exists.")
 
-        if not isinstance(strategy.layer_id, int) or isinstance(strategy.layer_id, bool) or not 1 <= strategy.layer_id <= 8:
+        if (
+            not isinstance(strategy.layer_id, int)
+            or isinstance(strategy.layer_id, bool)
+            or not 1 <= strategy.layer_id <= 8
+        ):
             raise ValueError("Layer ID must be between 1 and 8.")
 
         if strategy.formation not in self.VALID_FORMATIONS:
             raise ValueError("Invalid formation.")
 
-        if not isinstance(strategy.enforcement_method, str) or not strategy.enforcement_method.strip():
+        if (
+            not isinstance(strategy.enforcement_method, str)
+            or not strategy.enforcement_method.strip()
+        ):
             raise ValueError("Enforcement method cannot be empty.")
 
         if not isinstance(strategy.parameters, dict):
@@ -80,6 +96,25 @@ class CADREngine:
 
         return strategy
 
+    def _validate_policy(self, strategy: DefensiveStrategy) -> None:
+        """Reject strategies that do not satisfy their security policy."""
+
+        result = self.policy_validator.validate(strategy)
+
+        if not isinstance(getattr(result, "valid", None), bool):
+            raise RuntimeError(
+                "Policy validator returned an invalid result."
+            )
+
+        if not result.valid:
+            errors = getattr(result, "errors", ())
+            details = "; ".join(str(error) for error in errors)
+
+            raise ValueError(
+                f"Policy validation failed: "
+                f"{details or 'No details provided.'}"
+            )
+
     def activate_initial_strategy(self, strategy_id: str):
         """Activate the first verified strategy for a formation and layer."""
 
@@ -89,6 +124,8 @@ class CADREngine:
 
             if not strategy.verified:
                 raise ValueError("Strategy is not verified.")
+
+            self._validate_policy(strategy)
 
             if key in self.active_strategies:
                 raise ValueError("An active strategy already exists.")
@@ -123,21 +160,29 @@ class CADREngine:
         key = (current.formation, current.layer_id)
 
         if self.active_strategies.get(key) != current_id:
-            raise ValueError("Current strategy does not match active assignment.")
+            raise ValueError(
+                "Current strategy does not match active assignment."
+            )
 
         return True
-        
-        
-        
-    def rotate(self, current_id: str, target_id: str, health_check=None):
+
+    def rotate(
+        self,
+        current_id: str,
+        target_id: str,
+        health_check=None,
+    ):
         """Perform a controlled logical strategy transition."""
 
         with self._lock:
             current = self.get_strategy(current_id)
             target = self.get_strategy(target_id)
 
-            # Validate everything before modifying the active state.
+            # Validate the transition before modifying active state.
             self.validate_transition(current_id, target_id)
+
+            # Enforce policy before beginning the transition.
+            self._validate_policy(target)
 
             if health_check is not None and not callable(health_check):
                 raise ValueError("Health check must be callable.")
@@ -162,7 +207,9 @@ class CADREngine:
                         new_strategy=target_id,
                         layer_id=current.layer_id,
                         formation=current.formation,
-                        timestamp=datetime.now(timezone.utc).isoformat(),
+                        timestamp=datetime.now(
+                            timezone.utc
+                        ).isoformat(),
                         success=True,
                         reason="Strategy transition completed.",
                     )
@@ -182,7 +229,9 @@ class CADREngine:
                         new_strategy=target_id,
                         layer_id=current.layer_id,
                         formation=current.formation,
-                        timestamp=datetime.now(timezone.utc).isoformat(),
+                        timestamp=datetime.now(
+                            timezone.utc
+                        ).isoformat(),
                         success=False,
                         reason=str(error),
                     )
