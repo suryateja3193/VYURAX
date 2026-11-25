@@ -115,7 +115,7 @@ class IntegrationEngine:
                 self.REQUIRED_METHODS[dependency_name],
             )
 
-        # ASLFR must use the same component registry.
+        # ASLFR must use the same Component Manager.
         if (
             getattr(self.aslfr_engine, "component_manager", None)
             is not self.component_manager
@@ -125,7 +125,17 @@ class IntegrationEngine:
                 "Component Manager instance."
             )
 
-        # CADR must use the same policy validator.
+        # ASLFR must use the same Event Manager.
+        if (
+            getattr(self.aslfr_engine, "event_manager", None)
+            is not self.event_manager
+        ):
+            raise ValueError(
+                "ASLFR Engine must use the Integration Engine's "
+                "Event Manager instance."
+            )
+
+        # CADR must use the same Policy Validator.
         if (
             getattr(self.cadr_engine, "policy_validator", None)
             is not self.policy_validator
@@ -135,7 +145,7 @@ class IntegrationEngine:
                 "Policy Validator instance."
             )
 
-        # Verify that the event manager belongs to a valid formation.
+        # Verify that the Event Manager belongs to a valid formation.
         local_formation = getattr(
             self.event_manager,
             "local_formation",

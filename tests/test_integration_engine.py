@@ -15,13 +15,17 @@ def integration_dependencies():
     component_manager = ComponentManager()
     policy_validator = PolicyValidator([])
 
-    aslfr_engine = ASLFREngine(component_manager)
-    rotation_coordinator = RotationCoordinator()
-
     event_manager = EventManager(
         local_formation="primary",
         shared_secret=b"x" * 32,
     )
+
+    aslfr_engine = ASLFREngine(
+        component_manager,
+        event_manager,
+    )
+
+    rotation_coordinator = RotationCoordinator()
 
     cadr_engine = CADREngine(policy_validator)
 
@@ -83,7 +87,8 @@ def test_integration_engine_rejects_mismatched_component_manager(
     another_component_manager = ComponentManager()
 
     integration_dependencies["aslfr_engine"] = ASLFREngine(
-        another_component_manager
+        another_component_manager,
+        integration_dependencies["event_manager"],
     )
 
     with pytest.raises(
@@ -117,6 +122,26 @@ def test_integration_engine_rejects_invalid_event_formation(
     with pytest.raises(
         ValueError,
         match="invalid local formation",
+    ):
+        create_integration_engine(integration_dependencies)
+
+
+def test_integration_engine_rejects_mismatched_event_manager(
+    integration_dependencies,
+):
+    another_event_manager = EventManager(
+        local_formation="primary",
+        shared_secret=b"y" * 32,
+    )
+
+    integration_dependencies["aslfr_engine"] = ASLFREngine(
+        integration_dependencies["component_manager"],
+        another_event_manager,
+    )
+
+    with pytest.raises(
+        ValueError,
+        match="Event Manager instance",
     ):
         create_integration_engine(integration_dependencies)
 

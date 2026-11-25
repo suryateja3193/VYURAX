@@ -9,6 +9,7 @@ from backend.app.core.component_manager import (
     ComponentStatus,
     SecurityComponent,
 )
+from backend.app.core.event_manager import EventManager, SecurityEvent
 
 
 class ASLFREngine:
@@ -21,12 +22,22 @@ class ASLFREngine:
     - Promotes only healthy, configuration-verified standbys.
     - Verifies the replacement before completing recovery.
     - Rolls back failed promotions.
-    - Maintains recovery event records.
+    - Maintains recovery logs.
+    - Optionally generates authenticated security events.
     """
 
-    def __init__(self, component_manager: ComponentManager):
+    def __init__(
+        self,
+        component_manager: ComponentManager,
+        event_manager: EventManager | None = None,
+    ):
         self.component_manager = component_manager
+        self.event_manager = event_manager
+
         self.recovery_log: list[dict[str, str]] = []
+        self.outgoing_events: list[SecurityEvent] = []
+        self.event_reporting_errors: list[dict[str, str]] = []
+
         self._lock = RLock()
 
     def _record_event(
@@ -36,7 +47,7 @@ class ASLFREngine:
         outcome: str,
         reason: str,
     ) -> None:
-        """Record a recovery event."""
+        """Record a recovery outcome."""
 
         self.recovery_log.append({
             "timestamp": datetime.now(timezone.utc).isoformat(),
@@ -45,6 +56,76 @@ class ASLFREngine:
             "outcome": outcome,
             "reason": reason,
         })
+
+    def _publish_security_event(
+        self,
+        active_id: str,
+        standby_id: str,
+        outcome: str,
+        reason: str,
+    ) -> None:
+        """
+        Generate and retain an authenticated outgoing event.
+
+        Event reporting is deliberately isolated from failover.
+        Reporting errors must never reverse a completed recovery.
+        """
+
+        if self.event_manager is None:
+            return
+
+        try:
+            active = self.component_manager.get_component(active_id)
+
+            source_formation = active.formation.value
+
+            if self.event_manager.local_formation != source_formation:
+                raise ValueError(
+                    "Event Manager formation does not match "
+                    "the active component formation."
+                )
+
+            target_formation = (
+                "secondary"
+                if source_formation == "primary"
+                else "primary"
+            )
+
+            event_type = (
+                "FAILOVER_SUCCESS"
+                if outcome == "SUCCESS"
+                else "FAILOVER_FAILED"
+            )
+
+            severity = (
+                "HIGH"
+                if outcome == "SUCCESS"
+                else "CRITICAL"
+            )
+
+            event = self.event_manager.create_event(
+                target_formation=target_formation,
+                layer_id=active.layer_id,
+                event_type=event_type,
+                severity=severity,
+                component_id=active_id,
+                payload={
+                    "replacement_component": standby_id,
+                    "recovery_outcome": outcome,
+                    "reason": reason,
+                },
+            )
+
+            self.outgoing_events.append(event)
+
+        except Exception as exc:
+            self.event_reporting_errors.append({
+                "timestamp": datetime.now(timezone.utc).isoformat(),
+                "active_component": active_id,
+                "replacement_component": standby_id,
+                "recovery_outcome": outcome,
+                "error": str(exc),
+            })
 
     def failover(
         self,
@@ -62,7 +143,6 @@ class ASLFREngine:
 
             active = self.component_manager.get_component(active_id)
 
-            # Validate the source component.
             if active.role != ComponentRole.ACTIVE:
                 raise ValueError("Source component is not active.")
 
@@ -75,66 +155,69 @@ class ASLFREngine:
                     "confirmed-compromised component."
                 )
 
-            # Find an authorized, healthy, verified standby.
             standby = self.component_manager.get_authorized_standby(
                 active_id
             )
 
             previous_status = active.status
 
-            # Fence confirmed compromise.
             if previous_status == ComponentStatus.COMPROMISED:
                 active.status = ComponentStatus.FENCED
 
-            # Retire the old active assignment before promotion.
             active.role = ComponentRole.STANDBY
             active.standby_for = standby.component_id
 
-            # Promote the authorized standby.
             standby.role = ComponentRole.ACTIVE
             standby.standby_for = None
 
-            # Verify the replacement.
             try:
                 verified = health_check(standby)
 
             except Exception:
                 verified = False
 
-            # Roll back if replacement verification fails.
             if not verified:
 
                 standby.role = ComponentRole.STANDBY
                 standby.standby_for = active_id
 
-                # Restore the original active assignment.
                 active.role = ComponentRole.ACTIVE
                 active.standby_for = None
 
-                # Important:
-                # A compromised component remains FENCED.
-                # Its trust must never be restored automatically.
+                reason = "Replacement failed its health check."
 
                 self._record_event(
                     active_id,
                     standby.component_id,
                     "FAILED",
-                    "Replacement failed its health check.",
+                    reason,
+                )
+
+                self._publish_security_event(
+                    active_id,
+                    standby.component_id,
+                    "FAILED",
+                    reason,
                 )
 
                 raise RuntimeError(
                     "Failover aborted: replacement health check failed."
                 )
 
-            # Replacement successfully passed verification.
-            # The old component remains a standby assignment.
-            # Its status remains UNAVAILABLE or FENCED.
+            reason = "Replacement promoted and health check passed."
 
             self._record_event(
                 active_id,
                 standby.component_id,
                 "SUCCESS",
-                "Replacement promoted and health check passed.",
+                reason,
+            )
+
+            self._publish_security_event(
+                active_id,
+                standby.component_id,
+                "SUCCESS",
+                reason,
             )
 
             return standby
