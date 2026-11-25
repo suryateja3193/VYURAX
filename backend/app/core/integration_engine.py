@@ -2,6 +2,7 @@
 from backend.app.core.aslfr_engine import ASLFREngine
 from backend.app.core.cadr_engine import CADREngine
 from backend.app.core.component_manager import ComponentManager
+from backend.app.core.event_exchange import EventExchange
 from backend.app.core.event_manager import EventManager
 from backend.app.core.policy_validator import PolicyValidator
 from backend.app.core.rotation_coordinator import RotationCoordinator
@@ -11,14 +12,17 @@ class IntegrationEngine:
     """
     Coordinates the core VYURAX defensive modules.
 
-    Initial responsibilities:
-    - Accept the six core modules through dependency injection.
+    Responsibilities:
+    - Accept core modules through dependency injection.
     - Validate required module interfaces.
     - Verify shared dependency ownership.
+    - Connect primary and secondary Event Managers.
     - Establish a controlled integration boundary.
 
-    This initial implementation does not execute failover,
-    strategy rotation, or event propagation automatically.
+    Event delivery is available through EventExchange.
+
+    This implementation does not automatically execute failover,
+    strategy rotation, or defensive actions after event delivery.
     """
 
     REQUIRED_METHODS = {
@@ -41,6 +45,13 @@ class IntegrationEngine:
             "create_event",
             "receive_event",
         ),
+        "secondary_event_manager": (
+            "create_event",
+            "receive_event",
+        ),
+        "event_exchange": (
+            "deliver",
+        ),
         "cadr_engine": (
             "register_strategy",
             "get_strategy",
@@ -61,6 +72,8 @@ class IntegrationEngine:
         aslfr_engine: ASLFREngine,
         rotation_coordinator: RotationCoordinator,
         event_manager: EventManager,
+        secondary_event_manager: EventManager,
+        event_exchange: EventExchange,
         cadr_engine: CADREngine,
         policy_validator: PolicyValidator,
     ):
@@ -68,6 +81,8 @@ class IntegrationEngine:
         self.aslfr_engine = aslfr_engine
         self.rotation_coordinator = rotation_coordinator
         self.event_manager = event_manager
+        self.secondary_event_manager = secondary_event_manager
+        self.event_exchange = event_exchange
         self.cadr_engine = cadr_engine
         self.policy_validator = policy_validator
 
@@ -103,6 +118,8 @@ class IntegrationEngine:
             "aslfr_engine": self.aslfr_engine,
             "rotation_coordinator": self.rotation_coordinator,
             "event_manager": self.event_manager,
+            "secondary_event_manager": self.secondary_event_manager,
+            "event_exchange": self.event_exchange,
             "cadr_engine": self.cadr_engine,
             "policy_validator": self.policy_validator,
         }
@@ -125,7 +142,7 @@ class IntegrationEngine:
                 "Component Manager instance."
             )
 
-        # ASLFR must use the same Event Manager.
+        # ASLFR must use the primary Event Manager.
         if (
             getattr(self.aslfr_engine, "event_manager", None)
             is not self.event_manager
@@ -133,6 +150,37 @@ class IntegrationEngine:
             raise ValueError(
                 "ASLFR Engine must use the Integration Engine's "
                 "Event Manager instance."
+            )
+
+        # Primary Event Manager must belong to primary formation.
+        if self.event_manager.local_formation != "primary":
+            raise ValueError(
+                "Primary Event Manager must belong to primary formation."
+            )
+
+        # Secondary Event Manager must belong to secondary formation.
+        if self.secondary_event_manager.local_formation != "secondary":
+            raise ValueError(
+                "Secondary Event Manager must belong to secondary formation."
+            )
+
+        # EventExchange must use the exact configured Event Managers.
+        if (
+            getattr(self.event_exchange, "primary_event_manager", None)
+            is not self.event_manager
+        ):
+            raise ValueError(
+                "EventExchange must use the Integration Engine's "
+                "Primary Event Manager instance."
+            )
+
+        if (
+            getattr(self.event_exchange, "secondary_event_manager", None)
+            is not self.secondary_event_manager
+        ):
+            raise ValueError(
+                "EventExchange must use the Integration Engine's "
+                "Secondary Event Manager instance."
             )
 
         # CADR must use the same Policy Validator.
@@ -145,15 +193,24 @@ class IntegrationEngine:
                 "Policy Validator instance."
             )
 
-        # Verify that the Event Manager belongs to a valid formation.
-        local_formation = getattr(
-            self.event_manager,
-            "local_formation",
-            None,
-        )
-
-        if local_formation not in self.VALID_FORMATIONS:
+        # Both Event Managers must use the same prototype exchange secret.
+        if (
+            self.event_manager.shared_secret
+            != self.secondary_event_manager.shared_secret
+        ):
             raise ValueError(
-                "Event Manager has an invalid local formation."
+                "Both Event Managers must use the same prototype "
+                "exchange secret."
             )
+
+        # Validate formation identifiers.
+        for manager_name, manager in (
+            ("Primary", self.event_manager),
+            ("Secondary", self.secondary_event_manager),
+        ):
+            if manager.local_formation not in self.VALID_FORMATIONS:
+                raise ValueError(
+                    f"{manager_name} Event Manager has an invalid "
+                    "local formation."
+                )
 
