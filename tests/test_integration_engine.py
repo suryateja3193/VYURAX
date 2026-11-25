@@ -39,7 +39,6 @@ def integration_dependencies():
     )
 
     rotation_coordinator = RotationCoordinator()
-
     cadr_engine = CADREngine(policy_validator)
 
     return {
@@ -56,6 +55,21 @@ def integration_dependencies():
 
 def create_integration_engine(dependencies):
     return IntegrationEngine(**dependencies)
+
+
+def create_test_event(event_manager):
+    return event_manager.create_event(
+        target_formation="secondary",
+        layer_id=1,
+        event_type="FAILOVER_SUCCESS",
+        severity="HIGH",
+        component_id="primary-firewall",
+        payload={
+            "replacement_component": "primary-firewall-standby",
+            "recovery_outcome": "SUCCESS",
+            "reason": "Test event propagation.",
+        },
+    )
 
 
 def test_integration_engine_initializes_successfully(
@@ -231,22 +245,6 @@ def test_integration_engine_rejects_mismatched_exchange_secrets(
         create_integration_engine(integration_dependencies)
 
 
-
-def create_test_event(event_manager):
-    return event_manager.create_event(
-        target_formation="secondary",
-        layer_id=1,
-        event_type="FAILOVER_SUCCESS",
-        severity="HIGH",
-        component_id="primary-firewall",
-        payload={
-            "replacement_component": "primary-firewall-standby",
-            "recovery_outcome": "SUCCESS",
-            "reason": "Test event propagation.",
-        },
-    )
-
-
 def test_integration_engine_propagates_pending_events(
     integration_dependencies,
 ):
@@ -331,3 +329,84 @@ def test_integration_engine_retains_failed_events_for_retry(
     assert retry_result["failed"] == []
 
     assert event.event_id in engine.delivered_event_ids
+
+
+@pytest.mark.parametrize(
+    "invalid_event_id",
+    [
+        None,
+        "",
+        [],
+        {},
+    ],
+)
+def test_integration_engine_rejects_invalid_event_ids(
+    integration_dependencies,
+    invalid_event_id,
+):
+    engine = create_integration_engine(integration_dependencies)
+
+    event = create_test_event(engine.event_manager)
+    event.event_id = invalid_event_id
+
+    engine.aslfr_engine.outgoing_events.append(event)
+
+    result = engine.propagate_pending_events()
+
+    assert result["delivered"] == []
+    assert len(result["failed"]) == 1
+
+    # The delivery tracker must remain unchanged for invalid identifiers.
+    assert engine.delivered_event_ids == set()
+
+    assert event in engine.aslfr_engine.outgoing_events
+    assert len(engine.event_delivery_errors) == 1
+
+
+def test_integration_engine_rejects_event_without_event_id(
+    integration_dependencies,
+):
+    engine = create_integration_engine(integration_dependencies)
+
+    malformed_event = object()
+    engine.aslfr_engine.outgoing_events.append(malformed_event)
+
+    result = engine.propagate_pending_events()
+
+    assert result["delivered"] == []
+    assert len(result["failed"]) == 1
+
+    assert result["failed"][0]["event_id"] == "<missing>"
+    assert malformed_event in engine.aslfr_engine.outgoing_events
+
+
+def test_integration_engine_continues_after_malformed_event(
+    integration_dependencies,
+):
+    engine = create_integration_engine(integration_dependencies)
+
+    malformed_event = create_test_event(engine.event_manager)
+    malformed_event.event_id = []
+
+    valid_event = create_test_event(engine.event_manager)
+
+    engine.aslfr_engine.outgoing_events.extend(
+        [
+            malformed_event,
+            valid_event,
+        ]
+    )
+
+    result = engine.propagate_pending_events()
+
+    assert result["delivered"] == [valid_event.event_id]
+    assert len(result["failed"]) == 1
+
+    assert valid_event.event_id in engine.delivered_event_ids
+    assert (
+        valid_event.event_id
+        in engine.secondary_event_manager.received_events
+    )
+
+    assert malformed_event in engine.aslfr_engine.outgoing_events
+

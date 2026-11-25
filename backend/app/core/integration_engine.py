@@ -227,8 +227,8 @@ class IntegrationEngine:
         Deliver pending ASLFR events to their target formations.
 
         Successfully delivered events are tracked by event ID.
-        Failed events remain in ASLFR's outgoing event collection
-        and can be retried by calling this method again.
+        Malformed or failed events remain pending for retry.
+        Individual event failures do not interrupt batch processing.
         """
 
         results = {
@@ -240,12 +240,24 @@ class IntegrationEngine:
             pending_events = list(self.aslfr_engine.outgoing_events)
 
             for event in pending_events:
-                event_id = getattr(event, "event_id", "<unknown>")
-
-                if event_id in self.delivered_event_ids:
-                    continue
+                event_id = None
 
                 try:
+                    event_id = getattr(event, "event_id", None)
+
+                    # Validate the identifier before set operations.
+                    if (
+                        not isinstance(event_id, str)
+                        or not event_id.strip()
+                    ):
+                        raise ValueError(
+                            "Event has a missing or invalid event ID."
+                        )
+
+                    # Skip events already delivered successfully.
+                    if event_id in self.delivered_event_ids:
+                        continue
+
                     delivered = self.event_exchange.deliver(event)
 
                     if delivered is not True:
@@ -261,7 +273,12 @@ class IntegrationEngine:
                         "timestamp": datetime.now(
                             timezone.utc
                         ).isoformat(),
-                        "event_id": str(event_id),
+                        "event_id": (
+                            event_id
+                            if isinstance(event_id, str)
+                            and event_id.strip()
+                            else "<missing>"
+                        ),
                         "error": str(exc),
                     }
 
