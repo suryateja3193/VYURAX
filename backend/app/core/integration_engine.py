@@ -1,4 +1,7 @@
 
+from datetime import datetime, timezone
+from threading import RLock
+
 from backend.app.core.aslfr_engine import ASLFREngine
 from backend.app.core.cadr_engine import CADREngine
 from backend.app.core.component_manager import ComponentManager
@@ -85,6 +88,11 @@ class IntegrationEngine:
         self.event_exchange = event_exchange
         self.cadr_engine = cadr_engine
         self.policy_validator = policy_validator
+
+        # In-memory event delivery tracking.
+        self.delivered_event_ids: set[str] = set()
+        self.event_delivery_errors: list[dict[str, str]] = []
+        self._delivery_lock = RLock()
 
         self._validate_dependencies()
 
@@ -213,4 +221,52 @@ class IntegrationEngine:
                     f"{manager_name} Event Manager has an invalid "
                     "local formation."
                 )
+
+    def propagate_pending_events(self) -> dict[str, list]:
+        """
+        Deliver pending ASLFR events to their target formations.
+
+        Successfully delivered events are tracked by event ID.
+        Failed events remain in ASLFR's outgoing event collection
+        and can be retried by calling this method again.
+        """
+
+        results = {
+            "delivered": [],
+            "failed": [],
+        }
+
+        with self._delivery_lock:
+            pending_events = list(self.aslfr_engine.outgoing_events)
+
+            for event in pending_events:
+                event_id = getattr(event, "event_id", "<unknown>")
+
+                if event_id in self.delivered_event_ids:
+                    continue
+
+                try:
+                    delivered = self.event_exchange.deliver(event)
+
+                    if delivered is not True:
+                        raise RuntimeError(
+                            "Event Exchange did not confirm delivery."
+                        )
+
+                    self.delivered_event_ids.add(event_id)
+                    results["delivered"].append(event_id)
+
+                except Exception as exc:
+                    error_record = {
+                        "timestamp": datetime.now(
+                            timezone.utc
+                        ).isoformat(),
+                        "event_id": str(event_id),
+                        "error": str(exc),
+                    }
+
+                    self.event_delivery_errors.append(error_record)
+                    results["failed"].append(error_record)
+
+        return results
 

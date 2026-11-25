@@ -230,3 +230,104 @@ def test_integration_engine_rejects_mismatched_exchange_secrets(
     ):
         create_integration_engine(integration_dependencies)
 
+
+
+def create_test_event(event_manager):
+    return event_manager.create_event(
+        target_formation="secondary",
+        layer_id=1,
+        event_type="FAILOVER_SUCCESS",
+        severity="HIGH",
+        component_id="primary-firewall",
+        payload={
+            "replacement_component": "primary-firewall-standby",
+            "recovery_outcome": "SUCCESS",
+            "reason": "Test event propagation.",
+        },
+    )
+
+
+def test_integration_engine_propagates_pending_events(
+    integration_dependencies,
+):
+    engine = create_integration_engine(integration_dependencies)
+
+    event = create_test_event(engine.event_manager)
+    engine.aslfr_engine.outgoing_events.append(event)
+
+    result = engine.propagate_pending_events()
+
+    assert result["delivered"] == [event.event_id]
+    assert result["failed"] == []
+
+    assert event.event_id in engine.delivered_event_ids
+
+    assert (
+        event.event_id
+        in engine.secondary_event_manager.received_events
+    )
+
+
+def test_integration_engine_does_not_redeliver_successful_events(
+    integration_dependencies,
+):
+    engine = create_integration_engine(integration_dependencies)
+
+    event = create_test_event(engine.event_manager)
+    engine.aslfr_engine.outgoing_events.append(event)
+
+    first_result = engine.propagate_pending_events()
+    second_result = engine.propagate_pending_events()
+
+    assert first_result["delivered"] == [event.event_id]
+    assert second_result["delivered"] == []
+    assert second_result["failed"] == []
+
+    assert len(
+        engine.secondary_event_manager.received_events
+    ) == 1
+
+
+def test_integration_engine_retains_failed_events_for_retry(
+    integration_dependencies,
+    monkeypatch,
+):
+    engine = create_integration_engine(integration_dependencies)
+
+    event = create_test_event(engine.event_manager)
+    engine.aslfr_engine.outgoing_events.append(event)
+
+    original_deliver = engine.event_exchange.deliver
+
+    def failed_delivery(_event):
+        raise RuntimeError("Simulated delivery failure.")
+
+    monkeypatch.setattr(
+        engine.event_exchange,
+        "deliver",
+        failed_delivery,
+    )
+
+    failed_result = engine.propagate_pending_events()
+
+    assert failed_result["delivered"] == []
+    assert len(failed_result["failed"]) == 1
+
+    assert event.event_id not in engine.delivered_event_ids
+    assert event in engine.aslfr_engine.outgoing_events
+
+    assert engine.event_delivery_errors[-1]["event_id"] == event.event_id
+
+    # Restore delivery and retry the same event.
+    monkeypatch.setattr(
+        engine.event_exchange,
+        "deliver",
+        original_deliver,
+    )
+
+    retry_result = engine.propagate_pending_events()
+
+    assert retry_result["delivered"] == [event.event_id]
+    assert retry_result["failed"] == []
+
+    assert event.event_id in engine.delivered_event_ids
