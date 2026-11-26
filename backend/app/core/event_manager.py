@@ -1,11 +1,14 @@
+import copy
 import hashlib
 import hmac
 import json
 import uuid
 
+from collections.abc import Mapping
 from dataclasses import dataclass, field
-from datetime import datetime, timezone, timedelta
+from datetime import datetime, timezone
 from threading import RLock
+from types import MappingProxyType
 
 
 @dataclass
@@ -22,6 +25,22 @@ class SecurityEvent:
     signature: str = ""
 
 
+@dataclass(frozen=True)
+class AcceptedSecurityEvent:
+    """Immutable representation of an authenticated incoming event."""
+
+    event_id: str
+    source_formation: str
+    target_formation: str
+    layer_id: int
+    event_type: str
+    severity: str
+    component_id: str
+    timestamp: str
+    payload: Mapping
+    signature: str
+
+
 class EventManager:
     """
     Authenticated security-event exchange between VYURAX formations.
@@ -33,12 +52,11 @@ class EventManager:
     - Idempotent duplicate-event handling.
     - Conflicting event-ID reuse rejection.
     - Formation destination validation.
+    - Defensive event snapshots.
+    - Immutable accepted event storage.
     """
 
-    VALID_FORMATIONS = {
-        "primary",
-        "secondary",
-    }
+    VALID_FORMATIONS = {"primary", "secondary"}
 
     def __init__(
         self,
@@ -67,12 +85,27 @@ class EventManager:
         self.shared_secret = shared_secret
         self.max_clock_skew_seconds = max_clock_skew_seconds
 
-        self.received_events: dict[str, SecurityEvent] = {}
-        self.received_event_fingerprints: dict[str, str] = {}
+        self._received_events: dict[str, AcceptedSecurityEvent] = {}
+        self._received_event_fingerprints: dict[str, str] = {}
         self._receive_lock = RLock()
 
-    def _event_data(self, event: SecurityEvent) -> dict:
-        """Return the canonical event fields used for authentication."""
+    @property
+    def received_events(self) -> Mapping[str, AcceptedSecurityEvent]:
+        """Expose a read-only snapshot of accepted events."""
+
+        with self._receive_lock:
+            return MappingProxyType(dict(self._received_events))
+
+    @property
+    def received_event_fingerprints(self) -> Mapping[str, str]:
+        """Expose a read-only snapshot of accepted event fingerprints."""
+
+        with self._receive_lock:
+            return MappingProxyType(dict(self._received_event_fingerprints))
+
+    @staticmethod
+    def _event_data(event: SecurityEvent) -> dict:
+        """Return canonical event fields used for authentication."""
 
         return {
             "event_id": event.event_id,
@@ -161,60 +194,135 @@ class EventManager:
             severity=severity,
             component_id=component_id,
             timestamp=datetime.now(timezone.utc).isoformat(),
-            payload=payload or {},
+            payload=copy.deepcopy(payload) if payload is not None else {},
         )
 
         event.signature = self._calculate_signature(event)
 
         return event
 
-    def receive_event(self, event: SecurityEvent) -> bool:
-        """Authenticate and idempotently accept an incoming security event."""
+    @staticmethod
+    def _snapshot_event(event: SecurityEvent) -> SecurityEvent:
+        """Create a defensive snapshot of an incoming event."""
 
         if not isinstance(event, SecurityEvent):
             raise ValueError("Invalid security event.")
 
-        if event.target_formation != self.local_formation:
+        try:
+            return SecurityEvent(
+                event_id=event.event_id,
+                source_formation=event.source_formation,
+                target_formation=event.target_formation,
+                layer_id=event.layer_id,
+                event_type=event.event_type,
+                severity=event.severity,
+                component_id=event.component_id,
+                timestamp=event.timestamp,
+                payload=copy.deepcopy(event.payload),
+                signature=event.signature,
+            )
+        except (TypeError, ValueError, AttributeError) as exc:
+            raise ValueError("Unable to snapshot security event.") from exc
+
+    @staticmethod
+    def _freeze_value(value):
+        """Recursively convert supported containers to immutable forms."""
+
+        if isinstance(value, dict):
+            return MappingProxyType({
+                key: EventManager._freeze_value(item)
+                for key, item in value.items()
+            })
+
+        if isinstance(value, list):
+            return tuple(
+                EventManager._freeze_value(item)
+                for item in value
+            )
+
+        if isinstance(value, tuple):
+            return tuple(
+                EventManager._freeze_value(item)
+                for item in value
+            )
+
+        if isinstance(value, set):
+            return frozenset(
+                EventManager._freeze_value(item)
+                for item in value
+            )
+
+        return value
+
+    @staticmethod
+    def _make_accepted_event(
+        event: SecurityEvent,
+    ) -> AcceptedSecurityEvent:
+        """Create an immutable stored representation."""
+
+        return AcceptedSecurityEvent(
+            event_id=event.event_id,
+            source_formation=event.source_formation,
+            target_formation=event.target_formation,
+            layer_id=event.layer_id,
+            event_type=event.event_type,
+            severity=event.severity,
+            component_id=event.component_id,
+            timestamp=event.timestamp,
+            payload=EventManager._freeze_value(event.payload),
+            signature=event.signature,
+        )
+
+    def receive_event(self, event: SecurityEvent) -> bool:
+        """Authenticate and idempotently accept an incoming security event."""
+
+        # Capture a defensive snapshot before validation.
+        snapshot = self._snapshot_event(event)
+
+        if snapshot.target_formation != self.local_formation:
             raise ValueError("Event addressed to another formation.")
 
-        if event.source_formation not in self.VALID_FORMATIONS:
+        if snapshot.source_formation not in self.VALID_FORMATIONS:
             raise ValueError("Invalid source formation.")
 
-        if event.source_formation == self.local_formation:
+        if snapshot.source_formation == self.local_formation:
             raise ValueError("Source and target formations must differ.")
 
-        if not isinstance(event.event_id, str) or not event.event_id.strip():
+        if (
+            not isinstance(snapshot.event_id, str)
+            or not snapshot.event_id.strip()
+        ):
             raise ValueError("Event ID cannot be empty.")
 
         if (
-            not isinstance(event.layer_id, int)
-            or isinstance(event.layer_id, bool)
-            or not 1 <= event.layer_id <= 8
+            not isinstance(snapshot.layer_id, int)
+            or isinstance(snapshot.layer_id, bool)
+            or not 1 <= snapshot.layer_id <= 8
         ):
             raise ValueError("Invalid layer ID.")
 
         if not all(
             isinstance(value, str) and value.strip()
             for value in (
-                event.event_type,
-                event.severity,
-                event.component_id,
+                snapshot.event_type,
+                snapshot.severity,
+                snapshot.component_id,
             )
         ):
             raise ValueError("Invalid event metadata.")
 
-        if not isinstance(event.payload, dict):
+        if not isinstance(snapshot.payload, dict):
             raise ValueError("Invalid event payload.")
 
-        if not isinstance(event.timestamp, str):
+        if not isinstance(snapshot.timestamp, str):
             raise ValueError("Invalid event timestamp.")
 
-        if not isinstance(event.signature, str) or not event.signature:
+        if not isinstance(snapshot.signature, str) or not snapshot.signature:
             raise ValueError("Invalid event signature.")
 
         # Validate timestamp format and freshness.
         try:
-            event_time = datetime.fromisoformat(event.timestamp)
+            event_time = datetime.fromisoformat(snapshot.timestamp)
 
             if event_time.tzinfo is None:
                 raise ValueError("Timestamp must include a timezone.")
@@ -236,27 +344,30 @@ class EventManager:
                 "Invalid or expired event timestamp."
             ) from exc
 
-        # Authenticate before checking whether this is a duplicate.
+        # Authenticate the defensive snapshot.
         try:
-            expected_signature = self._calculate_signature(event)
+            expected_signature = self._calculate_signature(snapshot)
         except (TypeError, ValueError) as exc:
             raise ValueError("Invalid event data.") from exc
 
         if not hmac.compare_digest(
             expected_signature,
-            event.signature,
+            snapshot.signature,
         ):
             raise ValueError("Event authentication failed.")
 
+        # Fingerprint the same authenticated snapshot.
         try:
-            fingerprint = self._event_fingerprint(event)
+            fingerprint = self._event_fingerprint(snapshot)
         except (TypeError, ValueError) as exc:
             raise ValueError("Invalid event data.") from exc
 
+        accepted_event = self._make_accepted_event(snapshot)
+
         # Perform duplicate detection and storage atomically.
         with self._receive_lock:
-            existing_fingerprint = self.received_event_fingerprints.get(
-                event.event_id
+            existing_fingerprint = self._received_event_fingerprints.get(
+                snapshot.event_id
             )
 
             if existing_fingerprint is not None:
@@ -268,11 +379,9 @@ class EventManager:
                         "Event ID already exists with different content."
                     )
 
-                # Identical authenticated retry: acknowledge without
-                # storing or processing the event again.
                 return True
 
-            self.received_events[event.event_id] = event
-            self.received_event_fingerprints[event.event_id] = fingerprint
+            self._received_events[snapshot.event_id] = accepted_event
+            self._received_event_fingerprints[snapshot.event_id] = fingerprint
 
         return True

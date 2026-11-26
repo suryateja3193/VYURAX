@@ -145,3 +145,94 @@ def test_same_source_and_target_formation_is_rejected():
 def test_weak_shared_secret_is_rejected():
     with pytest.raises(ValueError):
         EventManager("primary", b"weak-secret")
+
+
+def test_mutating_original_event_after_acceptance_does_not_change_stored_event():
+    receiver = EventManager("secondary", TEST_SECRET)
+    event = create_test_event()
+
+    receiver.receive_event(event)
+
+    stored_event = receiver.received_events[event.event_id]
+
+    event.event_type = "MODIFIED_EVENT"
+    event.payload["status"] = "healthy"
+
+    assert stored_event.event_type == "COMPONENT_COMPROMISED"
+    assert stored_event.payload["status"] == "compromised"
+
+
+def test_nested_payload_is_protected_after_acceptance():
+    receiver = EventManager("secondary", TEST_SECRET)
+    sender = EventManager("primary", TEST_SECRET)
+
+    event = sender.create_event(
+        target_formation="secondary",
+        layer_id=1,
+        event_type="TEST_EVENT",
+        severity="HIGH",
+        component_id="test-component",
+        payload={
+            "details": {
+                "status": "compromised",
+                "indicators": ["indicator-1", "indicator-2"],
+            }
+        },
+    )
+
+    receiver.receive_event(event)
+
+    stored = receiver.received_events[event.event_id]
+
+    event.payload["details"]["status"] = "healthy"
+    event.payload["details"]["indicators"].append("indicator-3")
+
+    assert stored.payload["details"]["status"] == "compromised"
+    assert stored.payload["details"]["indicators"] == (
+        "indicator-1",
+        "indicator-2",
+    )
+
+
+def test_stored_event_fields_are_immutable():
+    receiver = EventManager("secondary", TEST_SECRET)
+    event = create_test_event()
+
+    receiver.receive_event(event)
+
+    stored = receiver.received_events[event.event_id]
+
+    with pytest.raises(AttributeError):
+        stored.event_type = "MODIFIED_EVENT"
+
+
+def test_stored_payload_is_immutable():
+    receiver = EventManager("secondary", TEST_SECRET)
+    event = create_test_event()
+
+    receiver.receive_event(event)
+
+    stored = receiver.received_events[event.event_id]
+
+    with pytest.raises(TypeError):
+        stored.payload["status"] = "healthy"
+
+
+def test_received_events_mapping_is_read_only():
+    receiver = EventManager("secondary", TEST_SECRET)
+    event = create_test_event()
+
+    receiver.receive_event(event)
+
+    with pytest.raises(TypeError):
+        receiver.received_events["injected-event"] = event
+
+
+def test_received_event_fingerprints_mapping_is_read_only():
+    receiver = EventManager("secondary", TEST_SECRET)
+    event = create_test_event()
+
+    receiver.receive_event(event)
+
+    with pytest.raises(TypeError):
+        receiver.received_event_fingerprints["injected-event"] = "fake-fingerprint"
