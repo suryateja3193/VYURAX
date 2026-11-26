@@ -1,5 +1,6 @@
-
 import pytest
+
+from threading import Event, Lock, Thread
 
 from backend.app.core.aslfr_engine import ASLFREngine
 from backend.app.core.cadr_engine import CADREngine
@@ -9,7 +10,6 @@ from backend.app.core.event_manager import EventManager
 from backend.app.core.integration_engine import IntegrationEngine
 from backend.app.core.policy_validator import PolicyValidator
 from backend.app.core.rotation_coordinator import RotationCoordinator
-from threading import Event, Lock, Thread
 
 
 @pytest.fixture
@@ -412,7 +412,6 @@ def test_integration_engine_continues_after_malformed_event(
     assert malformed_event in engine.aslfr_engine.outgoing_events
 
 
-
 def test_concurrent_propagation_does_not_duplicate_delivery(
     integration_dependencies,
     monkeypatch,
@@ -507,3 +506,231 @@ def test_concurrent_propagation_does_not_duplicate_delivery(
         engine.secondary_event_manager.received_events
     ) == 1
 
+
+def test_integration_engine_accepts_valid_outbox_store(
+    integration_dependencies,
+    tmp_path,
+):
+    from backend.app.core.event_store import EventStore
+
+    store = EventStore(tmp_path / "outbox.db")
+
+    engine = IntegrationEngine(
+        **integration_dependencies,
+        outbox_store=store,
+    )
+
+    assert engine.outbox_store is store
+
+    # Both engines must share the exact same store instance.
+    assert engine.aslfr_engine.outbox_store is store
+
+
+def test_integration_engine_rejects_invalid_outbox_store(
+    integration_dependencies,
+):
+    with pytest.raises(
+        ValueError,
+        match="outbox_store",
+    ):
+        IntegrationEngine(
+            **integration_dependencies,
+            outbox_store=object(),
+        )
+
+
+def test_integration_engine_rejects_mismatched_outbox_stores(
+    integration_dependencies,
+    tmp_path,
+):
+    from backend.app.core.event_store import EventStore
+
+    aslfr_store = EventStore(tmp_path / "aslfr-outbox.db")
+    integration_store = EventStore(tmp_path / "integration-outbox.db")
+
+    integration_dependencies["aslfr_engine"].outbox_store = aslfr_store
+
+    with pytest.raises(
+        ValueError,
+        match="same outbox store instance",
+    ):
+        IntegrationEngine(
+            **integration_dependencies,
+            outbox_store=integration_store,
+        )
+
+
+def test_durable_outbox_persists_and_acknowledges_delivery(
+    integration_dependencies,
+    tmp_path,
+):
+    from backend.app.core.event_store import EventStore
+
+    store = EventStore(tmp_path / "durable-outbox.db")
+    engine = IntegrationEngine(
+        **integration_dependencies,
+        outbox_store=store,
+    )
+
+    event = create_test_event(engine.event_manager)
+    engine.aslfr_engine.outgoing_events.append(event)
+
+    result = engine.propagate_pending_events()
+
+    assert result["delivered"] == [event.event_id]
+    assert result["failed"] == []
+
+    assert event.event_id in engine.delivered_event_ids
+    assert store.get_pending_events() == []
+
+    assert (
+        event.event_id
+        in engine.secondary_event_manager.received_events
+    )
+
+
+def test_durable_outbox_recovers_pending_event_after_engine_restart(
+    integration_dependencies,
+    tmp_path,
+):
+    from backend.app.core.event_store import EventStore
+
+    store = EventStore(tmp_path / "restart-outbox.db")
+
+    # Simulate an event persisted by the previous engine instance.
+    event = create_test_event(
+        integration_dependencies["event_manager"]
+    )
+    store.store_outgoing_event(event)
+
+    # Construct a new engine with the same durable outbox.
+    restarted_engine = IntegrationEngine(
+        **integration_dependencies,
+        outbox_store=store,
+    )
+
+    assert restarted_engine.aslfr_engine.outgoing_events.snapshot() == []
+
+    result = restarted_engine.propagate_pending_events()
+
+    assert result["delivered"] == [event.event_id]
+    assert result["failed"] == []
+
+    assert store.get_pending_events() == []
+
+    assert (
+        event.event_id
+        in restarted_engine.secondary_event_manager.received_events
+    )
+
+
+def test_durable_outbox_schedules_retry_after_delivery_failure(
+    integration_dependencies,
+    tmp_path,
+    monkeypatch,
+):
+    from datetime import datetime, timedelta, timezone
+
+    from backend.app.core.event_store import EventStore
+
+    store = EventStore(tmp_path / "retry-outbox.db")
+    engine = IntegrationEngine(
+        **integration_dependencies,
+        outbox_store=store,
+    )
+
+    event = create_test_event(engine.event_manager)
+    engine.aslfr_engine.outgoing_events.append(event)
+
+    def failed_delivery(_event):
+        raise RuntimeError("Simulated durable delivery failure.")
+
+    monkeypatch.setattr(
+        engine.event_exchange,
+        "deliver",
+        failed_delivery,
+    )
+
+    result = engine.propagate_pending_events()
+
+    assert result["delivered"] == []
+    assert len(result["failed"]) == 1
+
+    assert result["failed"][0]["event_id"] == event.event_id
+
+    # The failed event should become eligible after its first
+    # one-second retry delay.
+    future_time = datetime.now(timezone.utc) + timedelta(seconds=2)
+
+    pending_events = store.get_pending_events(now=future_time)
+
+    assert len(pending_events) == 1
+    assert pending_events[0].event_id == event.event_id
+
+def test_aslfr_failover_persists_event_before_propagation(
+    integration_dependencies,
+    tmp_path,
+):
+    from backend.app.core.component_manager import (
+        ComponentRole,
+        ComponentStatus,
+        Formation,
+        SecurityComponent,
+    )
+    from backend.app.core.event_store import EventStore
+
+    component_manager = integration_dependencies["component_manager"]
+
+    active = SecurityComponent(
+        component_id="primary_firewall",
+        layer_id=1,
+        formation=Formation.PRIMARY,
+        function="firewall",
+        role=ComponentRole.ACTIVE,
+        status=ComponentStatus.UNAVAILABLE,
+        config_verified=True,
+    )
+
+    standby = SecurityComponent(
+        component_id="primary_firewall_standby",
+        layer_id=1,
+        formation=Formation.PRIMARY,
+        function="firewall",
+        role=ComponentRole.STANDBY,
+        status=ComponentStatus.HEALTHY,
+        standby_for="primary_firewall",
+        config_verified=True,
+    )
+
+    component_manager.register(active)
+    component_manager.register(standby)
+
+    store = EventStore(tmp_path / "failover-outbox.db")
+
+    engine = IntegrationEngine(
+        **integration_dependencies,
+        outbox_store=store,
+    )
+
+    replacement = engine.aslfr_engine.failover(
+        "primary_firewall",
+        health_check=lambda component: True,
+    )
+
+    assert replacement.component_id == "primary_firewall_standby"
+
+    # The event must already be durable before propagation begins.
+    pending_events = store.get_pending_events()
+
+    assert len(pending_events) == 1
+    assert pending_events[0].event_type == "FAILOVER_SUCCESS"
+    assert pending_events[0].component_id == "primary_firewall"
+
+    # The event must also remain available in the outgoing queue.
+    queued_events = engine.aslfr_engine.outgoing_events.snapshot()
+
+    assert len(queued_events) == 1
+    assert queued_events[0].event_id == pending_events[0].event_id
+
+    # Persistence must not itself mark the event as delivered.
+    assert engine.delivered_event_ids == set()

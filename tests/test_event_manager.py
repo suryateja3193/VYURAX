@@ -1,5 +1,5 @@
 import pytest
-
+from backend.app.core.event_store import EventStore
 from datetime import datetime, timedelta, timezone
 
 from backend.app.core.event_manager import EventManager
@@ -236,3 +236,147 @@ def test_received_event_fingerprints_mapping_is_read_only():
 
     with pytest.raises(TypeError):
         receiver.received_event_fingerprints["injected-event"] = "fake-fingerprint"
+
+def test_valid_event_is_persisted_in_durable_inbox(tmp_path):
+    store = EventStore(tmp_path / "events.db")
+    receiver = EventManager(
+        "secondary",
+        TEST_SECRET,
+        event_store=store,
+    )
+    event = create_test_event()
+
+    assert receiver.receive_event(event) is True
+
+    stored = store.get_received_event(event.event_id)
+
+    assert stored is not None
+    stored_event, fingerprint = stored
+    assert stored_event.event_id == event.event_id
+    assert fingerprint == receiver.received_event_fingerprints[event.event_id]
+
+
+def test_duplicate_event_is_accepted_after_receiver_restart(tmp_path):
+    database_path = tmp_path / "events.db"
+    event = create_test_event()
+
+    first_store = EventStore(database_path)
+    first_receiver = EventManager(
+        "secondary",
+        TEST_SECRET,
+        event_store=first_store,
+    )
+
+    assert first_receiver.receive_event(event) is True
+
+    # Simulate a receiver restart by creating a new store and receiver.
+    second_store = EventStore(database_path)
+    second_receiver = EventManager(
+        "secondary",
+        TEST_SECRET,
+        event_store=second_store,
+    )
+
+    assert second_receiver.receive_event(event) is True
+    assert event.event_id in second_receiver.received_events
+
+    stored = second_store.get_received_event(event.event_id)
+    assert stored is not None
+
+
+def test_invalid_signature_is_not_persisted(tmp_path):
+    store = EventStore(tmp_path / "events.db")
+    receiver = EventManager(
+        "secondary",
+        TEST_SECRET,
+        event_store=store,
+    )
+    event = create_test_event()
+    event.signature = "0" * 64
+
+    with pytest.raises(ValueError, match="authentication failed"):
+        receiver.receive_event(event)
+
+    assert store.get_received_event(event.event_id) is None
+    assert event.event_id not in receiver.received_events
+
+
+def test_conflicting_event_id_is_rejected_after_receiver_restart(tmp_path):
+    database_path = tmp_path / "events.db"
+
+    first_store = EventStore(database_path)
+    first_receiver = EventManager(
+        "secondary",
+        TEST_SECRET,
+        event_store=first_store,
+    )
+
+    original_event = create_test_event()
+    assert first_receiver.receive_event(original_event) is True
+
+    # Reopen the durable inbox with a new receiver.
+    second_store = EventStore(database_path)
+    second_receiver = EventManager(
+        "secondary",
+        TEST_SECRET,
+        event_store=second_store,
+    )
+
+    conflicting_event = create_test_event()
+    conflicting_event.event_id = original_event.event_id
+    conflicting_event.signature = EventManager(
+        "primary",
+        TEST_SECRET,
+    )._calculate_signature(conflicting_event)
+
+    with pytest.raises(ValueError, match="different content"):
+        second_receiver.receive_event(conflicting_event)
+
+    stored = second_store.get_received_event(original_event.event_id)
+    assert stored is not None
+    assert stored[0].payload == original_event.payload
+
+def test_durable_duplicate_is_accepted_after_timestamp_expiry(
+    tmp_path,
+    monkeypatch,
+):
+    from backend.app.core import event_manager as event_manager_module
+
+    database_path = tmp_path / "events.db"
+    event = create_test_event()
+
+    first_store = EventStore(database_path)
+    first_receiver = EventManager(
+        "secondary",
+        TEST_SECRET,
+        max_clock_skew_seconds=30,
+        event_store=first_store,
+    )
+
+    assert first_receiver.receive_event(event) is True
+
+    # Simulate a later time after the event's freshness window.
+    original_datetime = event_manager_module.datetime
+
+    class FutureDateTime(original_datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return original_datetime.now(tz) + timedelta(seconds=10)
+
+    monkeypatch.setattr(
+        event_manager_module,
+        "datetime",
+        FutureDateTime,
+    )
+
+    second_store = EventStore(database_path)
+    second_receiver = EventManager(
+        "secondary",
+        TEST_SECRET,
+        max_clock_skew_seconds=1,
+        event_store=second_store,
+    )
+
+    # An authenticated, previously accepted event remains idempotent.
+    assert second_receiver.receive_event(event) is True
+    assert event.event_id in second_receiver.received_events

@@ -1,5 +1,5 @@
-
 import pytest
+from backend.app.core.event_store import EventStore
 
 from backend.app.core.component_manager import (
     ComponentManager,
@@ -43,7 +43,6 @@ def create_test_engine(
 
     return manager, ASLFREngine(manager)
 
-
 def test_successful_failover():
     manager, engine = create_test_engine()
 
@@ -61,7 +60,6 @@ def test_successful_failover():
 
     assert engine.recovery_log[-1]["outcome"] == "SUCCESS"
 
-
 def test_compromised_component_is_fenced():
     manager, engine = create_test_engine(
         active_status=ComponentStatus.COMPROMISED
@@ -76,7 +74,6 @@ def test_compromised_component_is_fenced():
 
     assert old_component.status == ComponentStatus.FENCED
 
-
 def test_unverified_standby_is_rejected():
     _, engine = create_test_engine(
         standby_verified=False
@@ -87,7 +84,6 @@ def test_unverified_standby_is_rejected():
             "primary_firewall",
             health_check=lambda component: True,
         )
-
 
 def test_failed_health_check_rolls_back_promotion():
     manager, engine = create_test_engine()
@@ -105,7 +101,6 @@ def test_failed_health_check_rolls_back_promotion():
 
     assert engine.recovery_log[-1]["outcome"] == "FAILED"
 
-
 def test_degraded_component_does_not_trigger_failover():
     _, engine = create_test_engine(
         active_status=ComponentStatus.DEGRADED
@@ -116,7 +111,6 @@ def test_degraded_component_does_not_trigger_failover():
             "primary_firewall",
             health_check=lambda component: True,
         )
-
 
 def test_successful_failover_generates_authenticated_event():
     manager = ComponentManager()
@@ -171,7 +165,6 @@ def test_successful_failover_generates_authenticated_event():
 
     assert engine.event_reporting_errors == []
 
-
 def test_failed_health_check_generates_failure_event():
     manager, _ = create_test_engine()
 
@@ -200,7 +193,6 @@ def test_failed_health_check_generates_failure_event():
 
     assert standby.role == ComponentRole.STANDBY
     assert standby.standby_for == "primary_firewall"
-
 
 def test_event_generation_failure_does_not_undo_successful_failover():
     manager, _ = create_test_engine()
@@ -235,3 +227,63 @@ def test_event_generation_failure_does_not_undo_successful_failover():
         == "SUCCESS"
     )
 
+def test_successful_failover_persists_event_immediately(tmp_path):
+    manager, _ = create_test_engine()
+
+    event_manager = EventManager(
+        local_formation="primary",
+        shared_secret=b"x" * 32,
+    )
+
+    store = EventStore(tmp_path / "aslfr_outbox.db")
+
+    engine = ASLFREngine(manager, event_manager)
+    engine.outbox_store = store
+
+    engine.failover(
+        "primary_firewall",
+        health_check=lambda component: True,
+    )
+
+    assert len(engine.outgoing_events) == 1
+
+    event = engine.outgoing_events[0]
+
+    pending_events = store.get_pending_events()
+
+    assert len(pending_events) == 1
+    assert pending_events[0].event_id == event.event_id
+    assert pending_events[0].event_type == "FAILOVER_SUCCESS"
+
+    assert engine.event_reporting_errors == []
+
+def test_outbox_persistence_failure_does_not_undo_failover():
+    manager, _ = create_test_engine()
+
+    event_manager = EventManager(
+        local_formation="primary",
+        shared_secret=b"x" * 32,
+    )
+
+    class FailingOutbox:
+        def store_outgoing_event(self, event):
+            raise RuntimeError("Simulated database failure.")
+
+    engine = ASLFREngine(manager, event_manager)
+    engine.outbox_store = FailingOutbox()
+
+    replacement = engine.failover(
+        "primary_firewall",
+        health_check=lambda component: True,
+    )
+
+    assert replacement.role == ComponentRole.ACTIVE
+    assert engine.recovery_log[-1]["outcome"] == "SUCCESS"
+
+    assert len(engine.outgoing_events) == 1
+
+    assert len(engine.event_reporting_errors) == 1
+    assert (
+        "Outbox persistence failed"
+        in engine.event_reporting_errors[0]["error"]
+    )

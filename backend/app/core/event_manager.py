@@ -58,11 +58,13 @@ class EventManager:
 
     VALID_FORMATIONS = {"primary", "secondary"}
 
+
     def __init__(
         self,
         local_formation: str,
         shared_secret: bytes,
         max_clock_skew_seconds: int = 300,
+        event_store=None,
     ):
         if local_formation not in self.VALID_FORMATIONS:
             raise ValueError("Invalid local formation.")
@@ -81,13 +83,24 @@ class EventManager:
                 "Clock skew must be greater than zero."
             )
 
+        if event_store is not None and not all(
+            callable(getattr(event_store, method, None))
+            for method in (
+                "store_incoming_event",
+                "get_received_event",
+            )
+        ):
+            raise ValueError("Invalid event store dependency.")
+
         self.local_formation = local_formation
         self.shared_secret = shared_secret
         self.max_clock_skew_seconds = max_clock_skew_seconds
+        self.event_store = event_store
 
         self._received_events: dict[str, AcceptedSecurityEvent] = {}
         self._received_event_fingerprints: dict[str, str] = {}
         self._receive_lock = RLock()
+
 
     @property
     def received_events(self) -> Mapping[str, AcceptedSecurityEvent]:
@@ -273,10 +286,10 @@ class EventManager:
             signature=event.signature,
         )
 
-    def receive_event(self, event: SecurityEvent) -> bool:
-        """Authenticate and idempotently accept an incoming security event."""
 
-        # Capture a defensive snapshot before validation.
+    def receive_event(self, event: SecurityEvent) -> bool:
+        """Authenticate and durably accept an incoming security event."""
+
         snapshot = self._snapshot_event(event)
 
         if snapshot.target_formation != self.local_formation:
@@ -320,30 +333,6 @@ class EventManager:
         if not isinstance(snapshot.signature, str) or not snapshot.signature:
             raise ValueError("Invalid event signature.")
 
-        # Validate timestamp format and freshness.
-        try:
-            event_time = datetime.fromisoformat(snapshot.timestamp)
-
-            if event_time.tzinfo is None:
-                raise ValueError("Timestamp must include a timezone.")
-
-            current_time = datetime.now(timezone.utc)
-
-            age = abs(
-                (
-                    current_time
-                    - event_time.astimezone(timezone.utc)
-                ).total_seconds()
-            )
-
-            if age > self.max_clock_skew_seconds:
-                raise ValueError("Event timestamp has expired.")
-
-        except (TypeError, ValueError) as exc:
-            raise ValueError(
-                "Invalid or expired event timestamp."
-            ) from exc
-
         # Authenticate the defensive snapshot.
         try:
             expected_signature = self._calculate_signature(snapshot)
@@ -356,7 +345,7 @@ class EventManager:
         ):
             raise ValueError("Event authentication failed.")
 
-        # Fingerprint the same authenticated snapshot.
+        # Calculate the fingerprint of the authenticated snapshot.
         try:
             fingerprint = self._event_fingerprint(snapshot)
         except (TypeError, ValueError) as exc:
@@ -364,12 +353,36 @@ class EventManager:
 
         accepted_event = self._make_accepted_event(snapshot)
 
-        # Perform duplicate detection and storage atomically.
         with self._receive_lock:
-            existing_fingerprint = self._received_event_fingerprints.get(
-                snapshot.event_id
+            existing_fingerprint = (
+                self._received_event_fingerprints.get(snapshot.event_id)
             )
 
+            # Check durable storage when configured.
+            if self.event_store is not None:
+                stored = self.event_store.get_received_event(
+                    snapshot.event_id
+                )
+
+                if stored is not None:
+                    _, stored_fingerprint = stored
+
+                    if not hmac.compare_digest(
+                        stored_fingerprint,
+                        fingerprint,
+                    ):
+                        raise ValueError(
+                            "Event ID already exists with different content."
+                        )
+
+                    self._received_events[snapshot.event_id] = accepted_event
+                    self._received_event_fingerprints[
+                        snapshot.event_id
+                    ] = fingerprint
+
+                    return True
+
+            # Check in-memory idempotency.
             if existing_fingerprint is not None:
                 if not hmac.compare_digest(
                     existing_fingerprint,
@@ -381,7 +394,38 @@ class EventManager:
 
                 return True
 
+            # New events must satisfy timestamp freshness.
+            try:
+                event_time = datetime.fromisoformat(snapshot.timestamp)
+
+                if event_time.tzinfo is None:
+                    raise ValueError("Timestamp must include a timezone.")
+
+                age = abs(
+                    (
+                        datetime.now(timezone.utc)
+                        - event_time.astimezone(timezone.utc)
+                    ).total_seconds()
+                )
+
+                if age > self.max_clock_skew_seconds:
+                    raise ValueError("Event timestamp has expired.")
+
+            except (TypeError, ValueError) as exc:
+                raise ValueError(
+                    "Invalid or expired event timestamp."
+                ) from exc
+
+            # Persist before acknowledging acceptance.
+            if self.event_store is not None:
+                self.event_store.store_incoming_event(
+                    snapshot,
+                    fingerprint,
+                )
+
             self._received_events[snapshot.event_id] = accepted_event
-            self._received_event_fingerprints[snapshot.event_id] = fingerprint
+            self._received_event_fingerprints[
+                snapshot.event_id
+            ] = fingerprint
 
         return True

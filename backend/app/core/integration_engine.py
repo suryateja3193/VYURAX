@@ -1,4 +1,3 @@
-
 from datetime import datetime, timezone
 from threading import RLock
 
@@ -68,6 +67,12 @@ class IntegrationEngine:
     }
 
     VALID_FORMATIONS = {"primary", "secondary"}
+    OUTBOX_STORE_METHODS = (
+        "store_outgoing_event",
+        "get_pending_events",
+        "acknowledge_event",
+        "record_delivery_failure",
+    )
 
     def __init__(
         self,
@@ -79,6 +84,7 @@ class IntegrationEngine:
         event_exchange: EventExchange,
         cadr_engine: CADREngine,
         policy_validator: PolicyValidator,
+        outbox_store=None,
     ):
         self.component_manager = component_manager
         self.aslfr_engine = aslfr_engine
@@ -88,6 +94,7 @@ class IntegrationEngine:
         self.event_exchange = event_exchange
         self.cadr_engine = cadr_engine
         self.policy_validator = policy_validator
+        self.outbox_store = outbox_store
 
         # In-memory event delivery tracking.
         self.delivered_event_ids: set[str] = set()
@@ -222,13 +229,39 @@ class IntegrationEngine:
                     "local formation."
                 )
 
+        # Validate and connect the optional durable outgoing event store.
+        if self.outbox_store is not None:
+            self._require_methods(
+                "outbox_store",
+                self.outbox_store,
+                self.OUTBOX_STORE_METHODS,
+            )
+
+            aslfr_outbox = getattr(
+                self.aslfr_engine,
+                "outbox_store",
+                None,
+            )
+
+            if (
+                aslfr_outbox is not None
+                and aslfr_outbox is not self.outbox_store
+            ):
+                raise ValueError(
+                    "ASLFR Engine and Integration Engine must use "
+                    "the same outbox store instance."
+                )
+
+            self.aslfr_engine.outbox_store = self.outbox_store
+
+
     def propagate_pending_events(self) -> dict[str, list]:
         """
-        Deliver pending ASLFR events to their target formations.
+        Deliver pending ASLFR events.
 
-        Successfully delivered events are tracked by event ID.
-        Malformed or failed events remain pending for retry.
-        Individual event failures do not interrupt batch processing.
+        Uses in-memory tracking when no durable outbox is configured.
+        Uses SQLite persistence, acknowledgements and retry scheduling
+        when a durable outbox is configured.
         """
 
         results = {
@@ -237,15 +270,61 @@ class IntegrationEngine:
         }
 
         with self._delivery_lock:
-            pending_events = self.aslfr_engine.outgoing_events.snapshot()
+            queued_events = self.aslfr_engine.outgoing_events.snapshot()
 
-            for event in pending_events:
-                event_id = None
+            # Preserve the existing in-memory delivery implementation.
+            if self.outbox_store is None:
+                for event in queued_events:
+                    event_id = None
+
+                    try:
+                        event_id = getattr(event, "event_id", None)
+
+                        if (
+                            not isinstance(event_id, str)
+                            or not event_id.strip()
+                        ):
+                            raise ValueError(
+                                "Event has a missing or invalid event ID."
+                            )
+
+                        if event_id in self.delivered_event_ids:
+                            continue
+
+                        delivered = self.event_exchange.deliver(event)
+
+                        if delivered is not True:
+                            raise RuntimeError(
+                                "Event Exchange did not confirm delivery."
+                            )
+
+                        self.delivered_event_ids.add(event_id)
+                        results["delivered"].append(event_id)
+
+                    except Exception as exc:
+                        error_record = {
+                            "timestamp": datetime.now(
+                                timezone.utc
+                            ).isoformat(),
+                            "event_id": (
+                                event_id
+                                if isinstance(event_id, str)
+                                and event_id.strip()
+                                else "<missing>"
+                            ),
+                            "error": str(exc),
+                        }
+
+                        self.event_delivery_errors.append(error_record)
+                        results["failed"].append(error_record)
+
+                return results
+
+            # First persist queued events. Repeated inserts are idempotent.
+            for event in queued_events:
+                event_id = getattr(event, "event_id", None)
 
                 try:
-                    event_id = getattr(event, "event_id", None)
-
-                    # Validate the identifier before set operations.
                     if (
                         not isinstance(event_id, str)
                         or not event_id.strip()
@@ -254,19 +333,7 @@ class IntegrationEngine:
                             "Event has a missing or invalid event ID."
                         )
 
-                    # Skip events already delivered successfully.
-                    if event_id in self.delivered_event_ids:
-                        continue
-
-                    delivered = self.event_exchange.deliver(event)
-
-                    if delivered is not True:
-                        raise RuntimeError(
-                            "Event Exchange did not confirm delivery."
-                        )
-
-                    self.delivered_event_ids.add(event_id)
-                    results["delivered"].append(event_id)
+                    self.outbox_store.store_outgoing_event(event)
 
                 except Exception as exc:
                     error_record = {
@@ -285,5 +352,83 @@ class IntegrationEngine:
                     self.event_delivery_errors.append(error_record)
                     results["failed"].append(error_record)
 
-        return results
+            # SQLite is authoritative for pending delivery.
+            try:
+                pending_events = self.outbox_store.get_pending_events()
 
+            except Exception as exc:
+                error_record = {
+                    "timestamp": datetime.now(
+                        timezone.utc
+                    ).isoformat(),
+                    "event_id": "<outbox>",
+                    "error": str(exc),
+                }
+
+                self.event_delivery_errors.append(error_record)
+                results["failed"].append(error_record)
+                return results
+
+            for event in pending_events:
+                event_id = getattr(event, "event_id", None)
+
+                try:
+                    if (
+                        not isinstance(event_id, str)
+                        or not event_id.strip()
+                    ):
+                        raise ValueError(
+                            "Stored event has a missing or invalid event ID."
+                        )
+
+                    delivered = self.event_exchange.deliver(event)
+
+                    if delivered is not True:
+                        raise RuntimeError(
+                            "Event Exchange did not confirm delivery."
+                        )
+
+                    acknowledged = self.outbox_store.acknowledge_event(
+                        event_id
+                    )
+
+                    if acknowledged is not True:
+                        raise RuntimeError(
+                            "Durable delivery acknowledgement failed."
+                        )
+
+                    self.delivered_event_ids.add(event_id)
+                    results["delivered"].append(event_id)
+
+                except Exception as exc:
+                    error_message = str(exc)
+
+                    try:
+                        self.outbox_store.record_delivery_failure(
+                            event_id,
+                            error_message,
+                        )
+
+                    except Exception as storage_exc:
+                        error_message = (
+                            f"{error_message}; "
+                            f"retry persistence failed: {storage_exc}"
+                        )
+
+                    error_record = {
+                        "timestamp": datetime.now(
+                            timezone.utc
+                        ).isoformat(),
+                        "event_id": (
+                            event_id
+                            if isinstance(event_id, str)
+                            and event_id.strip()
+                            else "<missing>"
+                        ),
+                        "error": error_message,
+                    }
+
+                    self.event_delivery_errors.append(error_record)
+                    results["failed"].append(error_record)
+
+        return results

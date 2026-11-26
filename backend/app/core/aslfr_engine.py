@@ -1,4 +1,3 @@
-
 from datetime import datetime, timezone
 from threading import RLock
 from typing import Callable
@@ -38,7 +37,7 @@ class ASLFREngine:
         self.recovery_log: list[dict[str, str]] = []
         self.outgoing_events = EventQueue()
         self.event_reporting_errors: list[dict[str, str]] = []
-
+        self.outbox_store = None
         self._lock = RLock()
 
     def _record_event(
@@ -117,6 +116,29 @@ class ASLFREngine:
                 },
             )
 
+            # Persist immediately when a durable outbox is configured.
+            # Persistence failure must not interrupt failover or
+            # prevent the event from being retained in memory.
+            if self.outbox_store is not None:
+                try:
+                    stored = self.outbox_store.store_outgoing_event(event)
+
+                    if stored is not True:
+                        raise RuntimeError(
+                            "Durable outbox did not confirm event persistence."
+                        )
+
+                except Exception as exc:
+                    self.event_reporting_errors.append({
+                        "timestamp": datetime.now(
+                            timezone.utc
+                        ).isoformat(),
+                        "active_component": active_id,
+                        "replacement_component": standby_id,
+                        "recovery_outcome": outcome,
+                        "error": f"Outbox persistence failed: {exc}",
+                    })
+
             self.outgoing_events.append(event)
 
         except Exception as exc:
@@ -127,6 +149,7 @@ class ASLFREngine:
                 "recovery_outcome": outcome,
                 "error": str(exc),
             })
+
 
     def failover(
         self,
@@ -222,4 +245,3 @@ class ASLFREngine:
             )
 
             return standby
-
