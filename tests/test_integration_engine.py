@@ -9,6 +9,7 @@ from backend.app.core.event_manager import EventManager
 from backend.app.core.integration_engine import IntegrationEngine
 from backend.app.core.policy_validator import PolicyValidator
 from backend.app.core.rotation_coordinator import RotationCoordinator
+from threading import Event, Lock, Thread
 
 
 @pytest.fixture
@@ -409,4 +410,100 @@ def test_integration_engine_continues_after_malformed_event(
     )
 
     assert malformed_event in engine.aslfr_engine.outgoing_events
+
+
+
+def test_concurrent_propagation_does_not_duplicate_delivery(
+    integration_dependencies,
+    monkeypatch,
+):
+    engine = create_integration_engine(integration_dependencies)
+
+    event = create_test_event(engine.event_manager)
+    engine.aslfr_engine.outgoing_events.append(event)
+
+    original_deliver = engine.event_exchange.deliver
+
+    delivery_started = Event()
+    release_delivery = Event()
+    second_call_started = Event()
+
+    delivery_count = 0
+    delivery_count_lock = Lock()
+
+    results = []
+    thread_errors = []
+
+    def controlled_delivery(pending_event):
+        nonlocal delivery_count
+
+        with delivery_count_lock:
+            delivery_count += 1
+
+        delivery_started.set()
+
+        if not release_delivery.wait(timeout=5):
+            raise TimeoutError("Delivery release timed out.")
+
+        return original_deliver(pending_event)
+
+    monkeypatch.setattr(
+        engine.event_exchange,
+        "deliver",
+        controlled_delivery,
+    )
+
+    def run_first_propagation():
+        try:
+            results.append(engine.propagate_pending_events())
+        except Exception as exc:
+            thread_errors.append(exc)
+
+    def run_second_propagation():
+        try:
+            second_call_started.set()
+            results.append(engine.propagate_pending_events())
+        except Exception as exc:
+            thread_errors.append(exc)
+
+    first_thread = Thread(target=run_first_propagation)
+    second_thread = Thread(target=run_second_propagation)
+
+    first_thread.start()
+
+    assert delivery_started.wait(timeout=5)
+
+    second_thread.start()
+
+    assert second_call_started.wait(timeout=5)
+
+    release_delivery.set()
+
+    first_thread.join(timeout=5)
+    second_thread.join(timeout=5)
+
+    assert not first_thread.is_alive()
+    assert not second_thread.is_alive()
+
+    assert thread_errors == []
+
+    assert delivery_count == 1
+
+    assert len(results) == 2
+
+    assert sum(
+        len(result["delivered"])
+        for result in results
+    ) == 1
+
+    assert sum(
+        len(result["failed"])
+        for result in results
+    ) == 0
+
+    assert event.event_id in engine.delivered_event_ids
+
+    assert len(
+        engine.secondary_event_manager.received_events
+    ) == 1
 

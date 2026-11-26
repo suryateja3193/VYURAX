@@ -2,6 +2,7 @@
 from datetime import datetime, timezone
 from threading import RLock
 from typing import Callable
+from backend.app.core.event_queue import EventQueue
 
 from backend.app.core.component_manager import (
     ComponentManager,
@@ -35,7 +36,7 @@ class ASLFREngine:
         self.event_manager = event_manager
 
         self.recovery_log: list[dict[str, str]] = []
-        self.outgoing_events: list[SecurityEvent] = []
+        self.outgoing_events = EventQueue()
         self.event_reporting_errors: list[dict[str, str]] = []
 
         self._lock = RLock()

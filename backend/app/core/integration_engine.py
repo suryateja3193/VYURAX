@@ -237,7 +237,7 @@ class IntegrationEngine:
         }
 
         with self._delivery_lock:
-            pending_events = list(self.aslfr_engine.outgoing_events)
+            pending_events = self.aslfr_engine.outgoing_events.snapshot()
 
             for event in pending_events:
                 event_id = None
