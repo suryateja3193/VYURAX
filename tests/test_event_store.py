@@ -5,6 +5,13 @@ from datetime import datetime, timedelta, timezone
 from backend.app.core.event_manager import EventManager
 from backend.app.core.event_store import EventStore
 
+from backend.app.core.component_manager import (
+    ComponentRole,
+    ComponentStatus,
+    Formation,
+    SecurityComponent,
+)
+
 
 TEST_SECRET = b"VYURAX_TEST_SECRET_32_BYTES_LONG!!"
 
@@ -106,6 +113,70 @@ def test_acknowledgement_is_idempotent(
     assert event_store.acknowledge_event(
         security_event.event_id
     ) is True
+
+
+def test_get_outbox_status_counts_pending_and_delivered_events(
+    event_store,
+    security_event,
+):
+    second_event = EventManager(
+        "primary",
+        TEST_SECRET,
+    ).create_event(
+        target_formation="secondary",
+        layer_id=2,
+        event_type="FAILOVER_SUCCESS",
+        severity="HIGH",
+        component_id="primary-firewall-02",
+    )
+
+    third_event = EventManager(
+        "primary",
+        TEST_SECRET,
+    ).create_event(
+        target_formation="secondary",
+        layer_id=3,
+        event_type="FAILOVER_SUCCESS",
+        severity="HIGH",
+        component_id="primary-firewall-03",
+    )
+
+    event_store.store_outgoing_event(security_event)
+    event_store.store_outgoing_event(second_event)
+    event_store.store_outgoing_event(third_event)
+
+    event_store.acknowledge_event(security_event.event_id)
+
+    assert event_store.get_outbox_status() == {
+        "pending": 2,
+        "delivered": 1,
+    }
+
+
+def test_get_outbox_status_counts_pending_events_waiting_for_retry(
+    event_store,
+    security_event,
+):
+    event_store.store_outgoing_event(security_event)
+
+    now = datetime.now(timezone.utc)
+
+    assert event_store.record_delivery_failure(
+        security_event.event_id,
+        "Temporary delivery failure",
+        now=now,
+    ) is True
+
+    # The event is pending but not yet eligible for delivery.
+    assert event_store.get_pending_events(
+        now=now + timedelta(milliseconds=500)
+    ) == []
+
+    # Lifecycle status must still count it as pending.
+    assert event_store.get_outbox_status() == {
+        "pending": 1,
+        "delivered": 0,
+    }
 
 
 def test_acknowledgement_of_unknown_event_returns_false(event_store):
@@ -892,3 +963,337 @@ def test_update_recovery_state_rejects_surrounding_whitespace(
             recovery_id,
             "COMPLETED",
         )
+
+
+def create_test_component():
+    return SecurityComponent(
+        component_id="primary-firewall",
+        layer_id=1,
+        formation=Formation.PRIMARY,
+        function="firewall",
+        role=ComponentRole.ACTIVE,
+        status=ComponentStatus.HEALTHY,
+        standby_for=None,
+        config_verified=True,
+    )
+
+
+def test_store_component(event_store):
+    component = create_test_component()
+
+    assert event_store.store_component(component) is True
+
+    records = event_store.get_components()
+
+    assert len(records) == 1
+    assert records[0]["component_id"] == "primary-firewall"
+    assert records[0]["layer_id"] == 1
+    assert records[0]["formation"] == "primary"
+    assert records[0]["function"] == "firewall"
+    assert records[0]["role"] == "active"
+    assert records[0]["status"] == "healthy"
+    assert records[0]["standby_for"] is None
+    assert records[0]["config_verified"] is True
+
+
+def test_component_persists_after_database_reopen(tmp_path):
+    database_path = tmp_path / "component_restart.db"
+
+    first_store = EventStore(database_path)
+    component = create_test_component()
+
+    first_store.store_component(component)
+
+    second_store = EventStore(database_path)
+    records = second_store.get_components()
+
+    assert len(records) == 1
+    assert records[0]["component_id"] == "primary-firewall"
+    assert records[0]["status"] == "healthy"
+
+
+def test_store_component_updates_existing_record(event_store):
+    component = create_test_component()
+
+    event_store.store_component(component)
+
+    component.status = ComponentStatus.DEGRADED
+
+    assert event_store.store_component(component) is True
+
+    records = event_store.get_components()
+
+    assert len(records) == 1
+    assert records[0]["status"] == "degraded"
+
+
+def test_get_component_by_id(event_store):
+    component = create_test_component()
+    event_store.store_component(component)
+
+    records = event_store.get_components("primary-firewall")
+
+    assert len(records) == 1
+    assert records[0]["component_id"] == "primary-firewall"
+
+
+def test_get_unknown_component_returns_empty_list(event_store):
+    assert event_store.get_components("unknown-component") == []
+
+
+def create_test_standby_component():
+    return SecurityComponent(
+        component_id="primary-firewall-standby",
+        layer_id=1,
+        formation=Formation.PRIMARY,
+        function="firewall",
+        role=ComponentRole.STANDBY,
+        status=ComponentStatus.HEALTHY,
+        standby_for="primary-firewall",
+        config_verified=True,
+    )
+
+
+def create_test_recovery_record(event_store):
+    return event_store.create_recovery_record(
+        recovery_id="recovery-component-001",
+        active_component_id="primary-firewall",
+        standby_component_id="primary-firewall-standby",
+        formation="primary",
+        layer_id=1,
+        previous_status="unavailable",
+        reason="Component transition test",
+    )
+
+
+def test_persist_component_transition_completed(event_store):
+    create_test_recovery_record(event_store)
+
+    old_active = create_test_component()
+    old_active.role = ComponentRole.STANDBY
+    old_active.status = ComponentStatus.UNAVAILABLE
+    old_active.standby_for = "primary-firewall-standby"
+
+    new_active = create_test_standby_component()
+    new_active.role = ComponentRole.ACTIVE
+    new_active.standby_for = None
+
+    assert event_store.persist_component_transition(
+        "recovery-component-001",
+        (old_active, new_active),
+        "COMPLETED",
+    ) is True
+
+    journal = event_store.get_recovery_record(
+        "recovery-component-001"
+    )
+
+    assert journal["state"] == "COMPLETED"
+
+    records = {
+        record["component_id"]: record
+        for record in event_store.get_components()
+    }
+
+    assert records["primary-firewall"]["role"] == "standby"
+    assert records["primary-firewall"]["standby_for"] == (
+        "primary-firewall-standby"
+    )
+
+    assert records["primary-firewall-standby"]["role"] == "active"
+    assert records["primary-firewall-standby"]["standby_for"] is None
+
+
+def test_persist_component_transition_aborted(event_store):
+    create_test_recovery_record(event_store)
+
+    old_active = create_test_component()
+    old_active.status = ComponentStatus.UNAVAILABLE
+
+    standby = create_test_standby_component()
+
+    assert event_store.persist_component_transition(
+        "recovery-component-001",
+        (old_active, standby),
+        "ABORTED",
+    ) is True
+
+    journal = event_store.get_recovery_record(
+        "recovery-component-001"
+    )
+
+    assert journal["state"] == "ABORTED"
+
+    records = {
+        record["component_id"]: record
+        for record in event_store.get_components()
+    }
+
+    assert records["primary-firewall"]["role"] == "active"
+    assert records["primary-firewall-standby"]["role"] == "standby"
+
+
+def test_persist_component_transition_rejects_wrong_component_ids(
+    event_store,
+):
+    create_test_recovery_record(event_store)
+
+    first = create_test_component()
+    second = create_test_standby_component()
+    second.component_id = "unrelated-component"
+
+    with pytest.raises(ValueError):
+        event_store.persist_component_transition(
+            "recovery-component-001",
+            (first, second),
+            "COMPLETED",
+        )
+
+    assert event_store.get_components() == []
+
+    journal = event_store.get_recovery_record(
+        "recovery-component-001"
+    )
+
+    assert journal["state"] == "PREPARED"
+
+
+def test_persist_component_transition_rolls_back_on_invalid_component(
+    event_store,
+):
+    create_test_recovery_record(event_store)
+
+    first = create_test_component()
+
+    second = create_test_standby_component()
+    second.standby_for = None
+
+    with pytest.raises(ValueError):
+        event_store.persist_component_transition(
+            "recovery-component-001",
+            (first, second),
+            "COMPLETED",
+        )
+
+    assert event_store.get_components() == []
+
+    journal = event_store.get_recovery_record(
+        "recovery-component-001"
+    )
+
+    assert journal["state"] == "PREPARED"
+
+
+def test_persist_component_transition_rolls_back_on_database_write_failure(
+    event_store,
+    monkeypatch,
+):
+    import sqlite3
+
+    create_test_recovery_record(event_store)
+
+    old_active = create_test_component()
+    old_active.role = ComponentRole.STANDBY
+    old_active.status = ComponentStatus.UNAVAILABLE
+    old_active.standby_for = "primary-firewall-standby"
+
+    new_active = create_test_standby_component()
+    new_active.role = ComponentRole.ACTIVE
+    new_active.standby_for = None
+
+    original_connect = event_store._connect
+    write_count = 0
+
+    class FailingConnection:
+        def __init__(self, connection):
+            self.connection = connection
+
+        def execute(self, sql, parameters=()):
+            nonlocal write_count
+
+            if sql.lstrip().upper().startswith(
+                "INSERT INTO SECURITY_COMPONENTS"
+            ):
+                write_count += 1
+
+                if write_count == 2:
+                    raise sqlite3.OperationalError(
+                        "Simulated second component write failure."
+                    )
+
+            return self.connection.execute(sql, parameters)
+
+        def commit(self):
+            return self.connection.commit()
+
+        def rollback(self):
+            return self.connection.rollback()
+
+        def close(self):
+            return self.connection.close()
+
+    monkeypatch.setattr(
+        event_store,
+        "_connect",
+        lambda: FailingConnection(original_connect()),
+    )
+
+    with pytest.raises(
+        sqlite3.OperationalError,
+        match="Simulated second component write failure",
+    ):
+        event_store.persist_component_transition(
+            "recovery-component-001",
+            (old_active, new_active),
+            "COMPLETED",
+        )
+
+    assert write_count == 2
+
+    assert event_store.get_components() == []
+
+    journal = event_store.get_recovery_record(
+        "recovery-component-001"
+    )
+
+    assert journal["state"] == "PREPARED"
+
+
+def test_persist_component_transition_rejects_wrong_layer(
+    event_store,
+):
+    create_test_recovery_record(event_store)
+
+    first = create_test_component()
+    second = create_test_standby_component()
+    second.layer_id = 2
+
+    with pytest.raises(ValueError):
+        event_store.persist_component_transition(
+            "recovery-component-001",
+            (first, second),
+            "COMPLETED",
+        )
+
+    assert event_store.get_components() == []
+
+    journal = event_store.get_recovery_record(
+        "recovery-component-001"
+    )
+
+    assert journal["state"] == "PREPARED"
+
+
+def test_persist_component_transition_unknown_recovery(
+    event_store,
+):
+    first = create_test_component()
+    second = create_test_standby_component()
+
+    assert event_store.persist_component_transition(
+        "unknown-recovery",
+        (first, second),
+        "COMPLETED",
+    ) is False
+
+    assert event_store.get_components() == []

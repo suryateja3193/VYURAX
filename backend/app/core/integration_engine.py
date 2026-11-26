@@ -229,7 +229,27 @@ class IntegrationEngine:
                     "local formation."
                 )
 
+
         # Validate and connect the optional durable outgoing event store.
+        aslfr_outbox = getattr(
+            self.aslfr_engine,
+            "outbox_store",
+            None,
+        )
+
+        if (
+            self.outbox_store is not None
+            and aslfr_outbox is not None
+            and aslfr_outbox is not self.outbox_store
+        ):
+            raise ValueError(
+                "ASLFR Engine and Integration Engine must use "
+                "the same outbox store instance."
+            )
+
+        if self.outbox_store is None:
+            self.outbox_store = aslfr_outbox
+
         if self.outbox_store is not None:
             self._require_methods(
                 "outbox_store",
@@ -237,22 +257,8 @@ class IntegrationEngine:
                 self.OUTBOX_STORE_METHODS,
             )
 
-            aslfr_outbox = getattr(
-                self.aslfr_engine,
-                "outbox_store",
-                None,
-            )
-
-            if (
-                aslfr_outbox is not None
-                and aslfr_outbox is not self.outbox_store
-            ):
-                raise ValueError(
-                    "ASLFR Engine and Integration Engine must use "
-                    "the same outbox store instance."
-                )
-
             self.aslfr_engine.outbox_store = self.outbox_store
+
 
 
     def propagate_pending_events(self) -> dict[str, list]:
@@ -432,3 +438,208 @@ class IntegrationEngine:
                     results["failed"].append(error_record)
 
         return results
+
+
+    def request_failover(
+        self,
+        component_id: str,
+        health_check,
+    ) -> object:
+        """
+        Request an explicit ASLFR failover through the integration boundary.
+
+        ASLFR remains responsible for standby authorization, fencing,
+        health verification, rollback, and recovery-journal persistence.
+        """
+
+        if (
+            not isinstance(component_id, str)
+            or not component_id.strip()
+            or component_id != component_id.strip()
+        ):
+            raise ValueError(
+                "A valid component ID is required for failover."
+            )
+
+        if not callable(health_check):
+            raise ValueError(
+                "A callable health check is required for failover."
+            )
+
+        return self.aslfr_engine.failover(
+            component_id,
+            health_check=health_check,
+        )
+
+    def rotate_strategy(
+        self,
+        current_strategy_id: str,
+        target_strategy_id: str,
+        health_check=None,
+    ):
+        """
+        Request an explicit CADR strategy rotation.
+
+        CADR remains responsible for strategy verification,
+        policy validation, transition authorization, health checks,
+        rollback, and rotation history.
+        """
+
+        if (
+            not isinstance(current_strategy_id, str)
+            or not current_strategy_id.strip()
+            or current_strategy_id != current_strategy_id.strip()
+        ):
+            raise ValueError(
+                "A valid current strategy ID is required."
+            )
+
+        if (
+            not isinstance(target_strategy_id, str)
+            or not target_strategy_id.strip()
+            or target_strategy_id != target_strategy_id.strip()
+        ):
+            raise ValueError(
+                "A valid target strategy ID is required."
+            )
+
+        if current_strategy_id == target_strategy_id:
+            raise ValueError(
+                "Current and target strategy IDs must be different."
+            )
+
+        if health_check is not None and not callable(health_check):
+            raise ValueError(
+                "Health check must be callable when provided."
+            )
+
+        return self.cadr_engine.rotate(
+            current_strategy_id,
+            target_strategy_id,
+            health_check=health_check,
+        )
+
+    def advance_formation(self, formation: str):
+        """
+        Explicitly advance one formation through the rotation coordinator.
+
+        The RotationCoordinator remains responsible for rotation
+        sequencing, direction, layer progression, and cycle tracking.
+        """
+
+        if (
+            not isinstance(formation, str)
+            or formation not in ("primary", "secondary")
+        ):
+            raise ValueError(
+                "Formation must be 'primary' or 'secondary'."
+            )
+
+        return self.rotation_coordinator.advance(formation)
+
+
+    def get_lifecycle_status(self) -> dict:
+        """
+        Return a read-only operational snapshot of integrated modules.
+        """
+
+        components = list(
+            self.component_manager.components.values()
+        )
+
+        component_roles = {}
+        component_statuses = {}
+        component_formations = {}
+
+        for component in components:
+            role = component.role.value
+            status = component.status.value
+            formation = component.formation.value
+
+            component_roles[role] = (
+                component_roles.get(role, 0) + 1
+            )
+
+            component_statuses[status] = (
+                component_statuses.get(status, 0) + 1
+            )
+
+            component_formations[formation] = (
+                component_formations.get(formation, 0) + 1
+            )
+
+        outgoing_events = self.aslfr_engine.outgoing_events.snapshot()
+
+        strategies = list(
+            self.cadr_engine.strategies.values()
+        )
+
+        active_strategies = {
+            f"{formation.value if hasattr(formation, 'value') else formation}:{layer_id}": strategy_id
+            for (formation, layer_id), strategy_id
+            in self.cadr_engine.active_strategies.items()
+        }
+
+        rotation_history = self.cadr_engine.rotation_history
+
+        recovery_store = self.aslfr_engine.recovery_store
+
+        recovery_records = (
+            recovery_store.get_recovery_records()
+            if recovery_store is not None
+            else []
+        )
+
+        if self.outbox_store is not None:
+            outbox_status = self.outbox_store.get_outbox_status()
+
+            pending_durable_events = outbox_status["pending"]
+            delivered_events = outbox_status["delivered"]
+
+        else:
+            pending_durable_events = 0
+            delivered_events = len(self.delivered_event_ids)
+
+        return {
+            "components": {
+                "total": len(components),
+                "by_role": component_roles,
+                "by_status": component_statuses,
+                "by_formation": component_formations,
+            },
+            "aslfr": {
+                "recovery_attempts": len(
+                    self.aslfr_engine.recovery_log
+                ),
+                "recovery_journal_enabled": (
+                    recovery_store is not None
+                ),
+                "recovery_journal_records": len(
+                    recovery_records
+                ),
+                "recovery_journal_errors": len(
+                    self.aslfr_engine.recovery_journal_errors
+                ),
+                "outgoing_events": len(outgoing_events),
+            },
+            "cadr": {
+                "registered_strategies": len(strategies),
+                "active_strategies": active_strategies,
+                "rotation_attempts": len(rotation_history),
+                "successful_rotations": sum(
+                    record.success
+                    for record in rotation_history
+                ),
+            },
+            "formations": self.rotation_coordinator.get_all_states(),
+            "event_delivery": {
+                "delivered_events": delivered_events,
+                "delivery_failures": len(
+                    self.event_delivery_errors
+                ),
+                "durable_outbox_enabled": (
+                    self.outbox_store is not None
+                ),
+                "pending_durable_events": pending_durable_events,
+            },
+        }

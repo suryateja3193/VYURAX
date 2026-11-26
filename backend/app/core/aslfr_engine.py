@@ -37,7 +37,11 @@ class ASLFREngine:
     ):
         self.component_manager = component_manager
         self.event_manager = event_manager
-        self.recovery_store = recovery_store
+        self.recovery_store = (
+            recovery_store
+            if recovery_store is not None
+            else getattr(component_manager, "event_store", None)
+        )
 
         self.recovery_log: list[dict[str, str]] = []
         self.outgoing_events = EventQueue()
@@ -99,6 +103,49 @@ class ASLFREngine:
             })
 
             return False
+
+
+    def _persist_component_transition(
+        self,
+        recovery_id: str | None,
+        active: SecurityComponent,
+        standby: SecurityComponent,
+        new_state: str,
+    ) -> bool:
+        """
+        Atomically persist both component snapshots and the
+        terminal recovery-journal state.
+        """
+
+        if self.recovery_store is None or recovery_id is None:
+            return True
+
+        try:
+            persisted = self.recovery_store.persist_component_transition(
+                recovery_id,
+                (active, standby),
+                new_state,
+            )
+
+            if persisted is not True:
+                raise RuntimeError(
+                    "Atomic component transition was not persisted."
+                )
+
+            return True
+
+        except Exception as exc:
+            self.recovery_journal_errors.append({
+                "timestamp": datetime.now(timezone.utc).isoformat(),
+                "recovery_id": recovery_id,
+                "active_component": active.component_id,
+                "replacement_component": standby.component_id,
+                "requested_state": new_state,
+                "error": str(exc),
+            })
+
+            return False
+
 
     def _publish_security_event(
         self,
@@ -278,14 +325,13 @@ class ASLFREngine:
 
                 reason = "Replacement failed its health check."
 
-                # Record ABORTED after rollback.
-                if recovery_id is not None:
-                    self._update_recovery_journal(
-                        recovery_id,
-                        "ABORTED",
-                        active_id,
-                        standby.component_id,
-                    )
+                # Atomically persist rollback snapshots and ABORTED.
+                self._persist_component_transition(
+                    recovery_id,
+                    active,
+                    standby,
+                    "ABORTED",
+                )
 
                 self._record_event(
                     active_id,
@@ -307,13 +353,42 @@ class ASLFREngine:
 
             reason = "Replacement promoted and health check passed."
 
-            # Record COMPLETED after successful replacement verification.
-            if recovery_id is not None:
-                self._update_recovery_journal(
-                    recovery_id,
-                    "COMPLETED",
+            # Atomically persist both component snapshots and COMPLETED.
+            if not self._persist_component_transition(
+                recovery_id,
+                active,
+                standby,
+                "COMPLETED",
+            ):
+                # Durable persistence failed. Roll back the in-memory
+                # promotion rather than reporting a completed recovery.
+                standby.role = ComponentRole.STANDBY
+                standby.standby_for = active_id
+
+                active.role = ComponentRole.ACTIVE
+                active.standby_for = None
+
+                if previous_status == ComponentStatus.COMPROMISED:
+                    active.status = ComponentStatus.FENCED
+
+                reason = "Atomic component-state persistence failed."
+
+                self._record_event(
                     active_id,
                     standby.component_id,
+                    "FAILED",
+                    reason,
+                )
+
+                self._publish_security_event(
+                    active_id,
+                    standby.component_id,
+                    "FAILED",
+                    reason,
+                )
+
+                raise RuntimeError(
+                    "Failover aborted: durable component transition failed."
                 )
 
             self._record_event(

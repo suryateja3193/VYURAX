@@ -1,9 +1,11 @@
+
 import hmac
 import json
 import sqlite3
 from datetime import datetime, timezone
 from pathlib import Path
 from threading import RLock
+from backend.app.core.component_manager import SecurityComponent
 
 
 class EventStore:
@@ -14,6 +16,7 @@ class EventStore:
     - Persistent outgoing event outbox.
     - Persistent incoming event inbox.
     - Durable recovery journal for ASLFR transitions.
+    - Persistent security component state.
     """
 
     def __init__(self, database_path: str | Path):
@@ -50,7 +53,7 @@ class EventStore:
         return connection
 
     def _initialize_database(self) -> None:
-        """Create durable event and recovery storage tables."""
+        """Create durable event, recovery, and component storage tables."""
 
         with self._lock:
             connection = self._connect()
@@ -106,6 +109,45 @@ class EventStore:
                     )
                 """)
 
+                # Durable component state for ASLFR recovery.
+                connection.execute("""
+                    CREATE TABLE IF NOT EXISTS security_components (
+                        component_id TEXT PRIMARY KEY,
+                        layer_id INTEGER NOT NULL
+                            CHECK(layer_id BETWEEN 1 AND 8),
+                        formation TEXT NOT NULL
+                            CHECK(formation IN ('primary', 'secondary')),
+                        function TEXT NOT NULL
+                            CHECK(length(trim(function)) > 0),
+                        role TEXT NOT NULL
+                            CHECK(role IN ('active', 'standby')),
+                        status TEXT NOT NULL
+                            CHECK(status IN (
+                                'healthy',
+                                'degraded',
+                                'unavailable',
+                                'suspected_compromise',
+                                'compromised',
+                                'fenced'
+                            )),
+                        standby_for TEXT,
+                        config_verified INTEGER NOT NULL
+                            CHECK(config_verified IN (0, 1)),
+                        updated_at TEXT NOT NULL,
+                        CHECK(
+                            (role = 'active' AND standby_for IS NULL)
+                            OR
+                            (role = 'standby' AND standby_for IS NOT NULL)
+                        )
+                    )
+                """)
+
+                connection.execute("""
+                    CREATE INDEX IF NOT EXISTS
+                    idx_security_components_formation_layer
+                    ON security_components(formation, layer_id)
+                """)
+
                 connection.execute("""
                     CREATE INDEX IF NOT EXISTS
                     idx_event_outbox_pending
@@ -120,7 +162,6 @@ class EventStore:
 
             finally:
                 connection.close()
-
 
     def create_recovery_record(
         self,
@@ -140,7 +181,6 @@ class EventStore:
             "standby_component_id": standby_component_id,
         }
 
-        # Require non-empty string identifiers without surrounding whitespace.
         for field, value in identifiers.items():
             if (
                 not isinstance(value, str)
@@ -157,7 +197,6 @@ class EventStore:
                 "Active and standby component IDs must be different"
             )
 
-        # Validate the type before checking the allowed formation values.
         if (
             not isinstance(formation, str)
             or formation not in ("primary", "secondary")
@@ -180,7 +219,6 @@ class EventStore:
             "fenced",
         }
 
-        # Validate the type before set membership to avoid TypeError.
         if (
             not isinstance(previous_status, str)
             or previous_status not in valid_statuses
@@ -242,8 +280,6 @@ class EventStore:
 
         finally:
             connection.close()
-
-
 
     def get_recovery_record(
         self,
@@ -322,7 +358,6 @@ class EventStore:
         finally:
             connection.close()
 
-
     def update_recovery_state(
         self,
         recovery_id: str,
@@ -383,7 +418,6 @@ class EventStore:
 
             current_state = row["state"]
 
-            # Idempotent repeat: no unnecessary database modification.
             if current_state == new_state:
                 connection.commit()
                 return True
@@ -421,7 +455,6 @@ class EventStore:
 
         finally:
             connection.close()
-
 
     @staticmethod
     def _serialize_event(event) -> str:
@@ -570,6 +603,38 @@ class EventStore:
                     self._deserialize_event(row["event_data"])
                     for row in rows
                 ]
+
+            finally:
+                connection.close()
+
+    def get_outbox_status(self) -> dict[str, int]:
+        """Return durable counts of pending and delivered events."""
+
+        with self._lock:
+            connection = self._connect()
+
+            try:
+                rows = connection.execute(
+                    """
+                    SELECT status, COUNT(*) AS event_count
+                    FROM event_outbox
+                    GROUP BY status
+                    """
+                ).fetchall()
+
+                status = {
+                    "pending": 0,
+                    "delivered": 0,
+                }
+
+                for row in rows:
+                    if row["status"] == "PENDING":
+                        status["pending"] = row["event_count"]
+
+                    elif row["status"] == "DELIVERED":
+                        status["delivered"] = row["event_count"]
+
+                return status
 
             finally:
                 connection.close()
@@ -804,6 +869,559 @@ class EventStore:
 
                 connection.commit()
                 return cursor.rowcount > 0
+
+            except Exception:
+                connection.rollback()
+                raise
+
+            finally:
+                connection.close()
+
+
+    @staticmethod
+    def _component_value(value):
+        """Return the string value of an enum or an existing string."""
+        return value.value if hasattr(value, "value") else value
+
+
+    def store_component(
+        self,
+        component,
+        *,
+        allow_update: bool = True,
+    ) -> bool:
+        """
+        Persist a SecurityComponent snapshot.
+
+        Existing component records are updated when allow_update is True.
+        Insert-only mode rejects an existing component ID.
+        """
+
+        component_id = component.component_id
+        layer_id = component.layer_id
+        formation = self._component_value(component.formation)
+        function = component.function
+        role = self._component_value(component.role)
+        status = self._component_value(component.status)
+        standby_for = component.standby_for
+        config_verified = component.config_verified
+
+        if not isinstance(component_id, str) or not component_id.strip():
+            raise ValueError("Component ID cannot be empty.")
+
+        if component_id != component_id.strip():
+            raise ValueError("Component ID cannot have surrounding whitespace.")
+
+        if (
+            isinstance(layer_id, bool)
+            or not isinstance(layer_id, int)
+            or not 1 <= layer_id <= 8
+        ):
+            raise ValueError("Layer ID must be an integer between 1 and 8.")
+
+        if formation not in ("primary", "secondary"):
+            raise ValueError("Invalid component formation.")
+
+        if not isinstance(function, str) or not function.strip():
+            raise ValueError("Component function cannot be empty.")
+
+        if role not in ("active", "standby"):
+            raise ValueError("Invalid component role.")
+
+        if status not in (
+            "healthy",
+            "degraded",
+            "unavailable",
+            "suspected_compromise",
+            "compromised",
+            "fenced",
+        ):
+            raise ValueError("Invalid component status.")
+
+        if role == "active" and standby_for is not None:
+            raise ValueError("Active components cannot have standby_for.")
+
+        if role == "standby":
+            if not isinstance(standby_for, str) or not standby_for.strip():
+                raise ValueError("Standby components require standby_for.")
+
+        if not isinstance(config_verified, bool):
+            raise ValueError("config_verified must be a boolean.")
+
+        updated_at = datetime.now(timezone.utc).isoformat()
+
+        conflict_clause = (
+            """
+            ON CONFLICT(component_id) DO UPDATE SET
+                layer_id = excluded.layer_id,
+                formation = excluded.formation,
+                function = excluded.function,
+                role = excluded.role,
+                status = excluded.status,
+                standby_for = excluded.standby_for,
+                config_verified = excluded.config_verified,
+                updated_at = excluded.updated_at
+            """
+            if allow_update
+            else ""
+        )
+
+        with self._lock:
+            connection = self._connect()
+
+            try:
+                connection.execute("BEGIN IMMEDIATE")
+
+                connection.execute(
+                    f"""
+                    INSERT INTO security_components (
+                        component_id,
+                        layer_id,
+                        formation,
+                        function,
+                        role,
+                        status,
+                        standby_for,
+                        config_verified,
+                        updated_at
+                    )
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    {conflict_clause}
+                    """,
+                    (
+                        component_id,
+                        layer_id,
+                        formation,
+                        function,
+                        role,
+                        status,
+                        standby_for,
+                        int(config_verified),
+                        updated_at,
+                    ),
+                )
+
+                connection.commit()
+                return True
+
+            except sqlite3.IntegrityError as exc:
+                connection.rollback()
+
+                if (
+                    not allow_update
+                    and "UNIQUE constraint failed: "
+                    "security_components.component_id" in str(exc)
+                ):
+                    raise ValueError(
+                        f"Component already registered: {component_id}"
+                    ) from exc
+
+                raise
+
+            except Exception:
+                connection.rollback()
+                raise
+
+            finally:
+                connection.close()
+
+
+    def get_components(self, component_id: str | None = None) -> list[dict]:
+        """
+        Retrieve persisted component snapshots.
+
+        If component_id is supplied, return that component only.
+        Otherwise, return all persisted components.
+        """
+
+        if component_id is not None:
+            if not isinstance(component_id, str) or not component_id.strip():
+                raise ValueError("Component ID cannot be empty.")
+
+        with self._lock:
+            connection = self._connect()
+
+            try:
+                if component_id is not None:
+                    rows = connection.execute(
+                        """
+                        SELECT *
+                        FROM security_components
+                        WHERE component_id = ?
+                        """,
+                        (component_id,),
+                    ).fetchall()
+                else:
+                    rows = connection.execute(
+                        """
+                        SELECT *
+                        FROM security_components
+                        ORDER BY formation, layer_id, component_id
+                        """
+                    ).fetchall()
+
+                return [
+                    {
+                        "component_id": row["component_id"],
+                        "layer_id": row["layer_id"],
+                        "formation": row["formation"],
+                        "function": row["function"],
+                        "role": row["role"],
+                        "status": row["status"],
+                        "standby_for": row["standby_for"],
+                        "config_verified": bool(row["config_verified"]),
+                        "updated_at": row["updated_at"],
+                    }
+                    for row in rows
+                ]
+
+            finally:
+                connection.close()
+
+
+    def persist_component_transition(
+        self,
+        recovery_id: str,
+        components: tuple,
+        new_state: str,
+    ) -> bool:
+        """
+        Atomically persist component snapshots and their recovery outcome.
+
+        Both component records and the recovery journal transition
+        are committed in one SQLite transaction.
+        """
+
+        if (
+            not isinstance(recovery_id, str)
+            or not recovery_id
+            or recovery_id != recovery_id.strip()
+        ):
+            raise ValueError("Invalid recovery ID.")
+
+        if (
+            not isinstance(new_state, str)
+            or new_state not in ("COMPLETED", "ABORTED")
+        ):
+            raise ValueError(
+                "Component transition must be COMPLETED or ABORTED."
+            )
+
+        if not isinstance(components, (tuple, list)) or len(components) != 2:
+            raise ValueError("Exactly two components are required.")
+
+        if any(
+            not isinstance(component, SecurityComponent)
+            for component in components
+        ):
+            raise TypeError(
+                "All transition entries must be SecurityComponent instances."
+            )
+
+        first, second = components
+
+        component_ids = (
+            first.component_id,
+            second.component_id,
+        )
+
+        for component_id in component_ids:
+            if (
+                not isinstance(component_id, str)
+                or not component_id
+                or component_id != component_id.strip()
+            ):
+                raise ValueError("Invalid component ID.")
+
+        if component_ids[0] == component_ids[1]:
+            raise ValueError("Component IDs must be different.")
+
+        timestamp = datetime.now(timezone.utc).isoformat()
+
+        with self._lock:
+            connection = self._connect()
+
+            try:
+                connection.execute("BEGIN IMMEDIATE")
+
+                journal = connection.execute(
+                    """
+                    SELECT
+                        state,
+                        active_component_id,
+                        standby_component_id,
+                        formation,
+                        layer_id
+                    FROM recovery_journal
+                    WHERE recovery_id = ?
+                    """,
+                    (recovery_id,),
+                ).fetchone()
+
+                if journal is None:
+                    connection.commit()
+                    return False
+
+                # Ensure the supplied components belong to this recovery.
+                expected_ids = {
+                    journal["active_component_id"],
+                    journal["standby_component_id"],
+                }
+
+                if set(component_ids) != expected_ids:
+                    raise ValueError(
+                        "Components do not match the recovery record."
+                    )
+
+                # Validate the component pair against the recovery record.
+                for component in components:
+                    formation = self._component_value(
+                        component.formation
+                    )
+
+                    if (
+                        formation != journal["formation"]
+                        or component.layer_id != journal["layer_id"]
+                    ):
+                        raise ValueError(
+                            "Component formation or layer "
+                            "does not match the recovery record."
+                        )
+
+                # Both components must represent the same function.
+                if first.function != second.function:
+                    raise ValueError(
+                        "Recovery components must have the same function."
+                    )
+
+                current_state = journal["state"]
+
+                if current_state not in ("PREPARED", new_state):
+                    raise ValueError(
+                        f"Invalid recovery transition: "
+                        f"{current_state} -> {new_state}"
+                    )
+
+                components_by_id = {
+                    component.component_id: component
+                    for component in components
+                }
+
+                original_active = components_by_id[
+                    journal["active_component_id"]
+                ]
+
+                original_standby = components_by_id[
+                    journal["standby_component_id"]
+                ]
+
+                original_active_role = self._component_value(
+                    original_active.role
+                )
+
+                original_standby_role = self._component_value(
+                    original_standby.role
+                )
+
+                if new_state == "COMPLETED":
+                    if (
+                        original_active_role != "standby"
+                        or original_active.standby_for
+                        != original_standby.component_id
+                        or original_standby_role != "active"
+                        or original_standby.standby_for is not None
+                    ):
+                        raise ValueError(
+                            "Invalid component roles for completed recovery."
+                        )
+
+                elif new_state == "ABORTED":
+                    if (
+                        original_active_role != "active"
+                        or original_active.standby_for is not None
+                        or original_standby_role != "standby"
+                        or original_standby.standby_for
+                        != original_active.component_id
+                    ):
+                        raise ValueError(
+                            "Invalid component roles for aborted recovery."
+                        )
+
+                # A repeated terminal transition must not overwrite
+                # component state that may have changed since recovery.
+                if current_state == new_state:
+                    for component in components:
+                        existing = connection.execute(
+                            """
+                            SELECT
+                                layer_id,
+                                formation,
+                                function,
+                                role,
+                                status,
+                                standby_for,
+                                config_verified
+                            FROM security_components
+                            WHERE component_id = ?
+                            """,
+                            (component.component_id,),
+                        ).fetchone()
+
+                        if existing is None:
+                            raise ValueError(
+                                "Persisted component snapshot is missing."
+                            )
+
+                        expected = (
+                            component.layer_id,
+                            self._component_value(component.formation),
+                            component.function,
+                            self._component_value(component.role),
+                            self._component_value(component.status),
+                            component.standby_for,
+                            int(component.config_verified),
+                        )
+
+                        actual = (
+                            existing["layer_id"],
+                            existing["formation"],
+                            existing["function"],
+                            existing["role"],
+                            existing["status"],
+                            existing["standby_for"],
+                            existing["config_verified"],
+                        )
+
+                        if actual != expected:
+                            raise ValueError(
+                                "Repeated recovery transition does not "
+                                "match persisted component state."
+                            )
+
+                    connection.commit()
+                    return True
+
+                for component in components:
+                    component_id = component.component_id
+                    layer_id = component.layer_id
+                    formation = self._component_value(
+                        component.formation
+                    )
+                    function = component.function
+                    role = self._component_value(component.role)
+                    status = self._component_value(component.status)
+                    standby_for = component.standby_for
+                    config_verified = component.config_verified
+
+                    if (
+                        not isinstance(component_id, str)
+                        or not component_id
+                        or component_id != component_id.strip()
+                    ):
+                        raise ValueError("Invalid component ID.")
+
+                    if (
+                        isinstance(layer_id, bool)
+                        or not isinstance(layer_id, int)
+                        or not 1 <= layer_id <= 8
+                    ):
+                        raise ValueError("Invalid component layer.")
+
+                    if formation not in ("primary", "secondary"):
+                        raise ValueError("Invalid component formation.")
+
+                    if (
+                        not isinstance(function, str)
+                        or not function.strip()
+                    ):
+                        raise ValueError("Invalid component function.")
+
+                    if role not in ("active", "standby"):
+                        raise ValueError("Invalid component role.")
+
+                    if status not in (
+                        "healthy",
+                        "degraded",
+                        "unavailable",
+                        "suspected_compromise",
+                        "compromised",
+                        "fenced",
+                    ):
+                        raise ValueError("Invalid component status.")
+
+                    if role == "active" and standby_for is not None:
+                        raise ValueError(
+                            "Active component cannot have standby_for."
+                        )
+
+                    if role == "standby" and (
+                        not isinstance(standby_for, str)
+                        or not standby_for.strip()
+                    ):
+                        raise ValueError(
+                            "Standby component requires standby_for."
+                        )
+
+                    if not isinstance(config_verified, bool):
+                        raise ValueError(
+                            "config_verified must be a boolean."
+                        )
+
+                    connection.execute(
+                        """
+                        INSERT INTO security_components (
+                            component_id,
+                            layer_id,
+                            formation,
+                            function,
+                            role,
+                            status,
+                            standby_for,
+                            config_verified,
+                            updated_at
+                        )
+                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        ON CONFLICT(component_id) DO UPDATE SET
+                            layer_id = excluded.layer_id,
+                            formation = excluded.formation,
+                            function = excluded.function,
+                            role = excluded.role,
+                            status = excluded.status,
+                            standby_for = excluded.standby_for,
+                            config_verified = excluded.config_verified,
+                            updated_at = excluded.updated_at
+                        """,
+                        (
+                            component_id,
+                            layer_id,
+                            formation,
+                            function,
+                            role,
+                            status,
+                            standby_for,
+                            int(config_verified),
+                            timestamp,
+                        ),
+                    )
+
+                if current_state == "PREPARED":
+                    cursor = connection.execute(
+                        """
+                        UPDATE recovery_journal
+                        SET state = ?, updated_at = ?
+                        WHERE recovery_id = ?
+                          AND state = 'PREPARED'
+                        """,
+                        (new_state, timestamp, recovery_id),
+                    )
+
+                    if cursor.rowcount != 1:
+                        raise RuntimeError(
+                            "Recovery journal transition was not applied."
+                        )
+
+                connection.commit()
+                return True
 
             except Exception:
                 connection.rollback()

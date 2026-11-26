@@ -35,27 +35,50 @@ class SecurityComponent:
 
 
 class ComponentManager:
+    """
+    Manage VYURAX security components.
 
-    def __init__(self):
+    Supports optional durable component registration and restoration
+    through EventStore while preserving in-memory operation.
+    """
+
+    def __init__(self, event_store=None):
         self.components: dict[str, SecurityComponent] = {}
+        self.event_store = event_store
 
-    def register(self, component: SecurityComponent) -> None:
-        """Register a uniquely identified security component."""
+    @staticmethod
+    def _validate_component(component: SecurityComponent) -> None:
+        if not isinstance(component, SecurityComponent):
+            raise TypeError("Expected a SecurityComponent instance.")
 
-        if component.component_id in self.components:
-            raise ValueError(
-                f"Component already registered: "
-                f"{component.component_id}"
-            )
+        if (
+            not isinstance(component.component_id, str)
+            or not component.component_id.strip()
+            or component.component_id != component.component_id.strip()
+        ):
+            raise ValueError("Invalid component ID.")
 
-        if not 1 <= component.layer_id <= 8:
+        if (
+            isinstance(component.layer_id, bool)
+            or not isinstance(component.layer_id, int)
+            or not 1 <= component.layer_id <= 8
+        ):
             raise ValueError("Layer ID must be between 1 and 8.")
 
-        if not component.component_id.strip():
-            raise ValueError("Component ID cannot be empty.")
+        if not isinstance(component.formation, Formation):
+            raise ValueError("Invalid component formation.")
 
-        if not component.function.strip():
+        if not isinstance(component.function, str) or not component.function.strip():
             raise ValueError("Component function cannot be empty.")
+
+        if not isinstance(component.role, ComponentRole):
+            raise ValueError("Invalid component role.")
+
+        if not isinstance(component.status, ComponentStatus):
+            raise ValueError("Invalid component status.")
+
+        if not isinstance(component.config_verified, bool):
+            raise ValueError("config_verified must be a boolean.")
 
         if component.role == ComponentRole.ACTIVE:
             if component.standby_for is not None:
@@ -64,12 +87,85 @@ class ComponentManager:
                 )
 
         if component.role == ComponentRole.STANDBY:
-            if not component.standby_for:
+            if (
+                not isinstance(component.standby_for, str)
+                or not component.standby_for.strip()
+            ):
                 raise ValueError(
                     "A standby must identify the component it replaces."
                 )
 
+    def register(self, component: SecurityComponent) -> None:
+        """Register a uniquely identified security component."""
+
+        self._validate_component(component)
+
+        if component.component_id in self.components:
+            raise ValueError(
+                f"Component already registered: {component.component_id}"
+            )
+
+        # Persist before making the component available in memory.
+        if self.event_store is not None:
+            persisted = self.event_store.store_component(
+		    component,
+		    allow_update=False,
+		)
+
+            if persisted is not True:
+                raise RuntimeError(
+                    "Component registration could not be persisted."
+                )
+
         self.components[component.component_id] = component
+
+
+    def load_persisted_components(self) -> int:
+        """
+        Restore component snapshots from EventStore.
+
+        Existing in-memory components are not overwritten.
+        Restoration is atomic with respect to the in-memory registry.
+        Returns the number of restored components.
+        """
+
+        if self.event_store is None:
+            raise RuntimeError(
+                "EventStore is required to restore components."
+            )
+
+        records = self.event_store.get_components()
+        restored_components = {}
+
+        for record in records:
+            component_id = record["component_id"]
+
+            if (
+                component_id in self.components
+                or component_id in restored_components
+            ):
+                raise ValueError(
+                    f"Component already registered: {component_id}"
+                )
+
+            component = SecurityComponent(
+                component_id=component_id,
+                layer_id=record["layer_id"],
+                formation=Formation(record["formation"]),
+                function=record["function"],
+                role=ComponentRole(record["role"]),
+                status=ComponentStatus(record["status"]),
+                standby_for=record["standby_for"],
+                config_verified=record["config_verified"],
+            )
+
+            self._validate_component(component)
+            restored_components[component_id] = component
+
+        self.components.update(restored_components)
+
+        return len(restored_components)
+
 
     def get_component(
         self, component_id: str

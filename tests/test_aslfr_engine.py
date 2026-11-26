@@ -390,7 +390,8 @@ def test_failed_failover_marks_recovery_aborted(tmp_path):
     assert active.role == ComponentRole.ACTIVE
     assert standby.role == ComponentRole.STANDBY
 
-def test_journal_update_failure_does_not_reverse_successful_failover(
+
+def test_component_transition_persistence_failure_rolls_back_successful_promotion(
     tmp_path,
     monkeypatch,
 ):
@@ -398,35 +399,45 @@ def test_journal_update_failure_does_not_reverse_successful_failover(
     store = EventStore(tmp_path / "recovery_test.db")
     engine.recovery_store = store
 
-    def fail_journal_update(recovery_id, new_state):
-        raise RuntimeError("Simulated journal failure")
+    def fail_component_transition(recovery_id, components, new_state):
+        raise RuntimeError("Simulated atomic persistence failure")
 
     monkeypatch.setattr(
         store,
-        "update_recovery_state",
-        fail_journal_update,
+        "persist_component_transition",
+        fail_component_transition,
     )
 
-    replacement = engine.failover(
-        "primary_firewall",
-        health_check=lambda component: True,
-    )
+    with pytest.raises(
+        RuntimeError,
+        match="durable component transition failed",
+    ):
+        engine.failover(
+            "primary_firewall",
+            health_check=lambda component: True,
+        )
 
-    assert replacement.component_id == "primary_firewall_standby"
-    assert replacement.role == ComponentRole.ACTIVE
+    active = manager.get_component("primary_firewall")
+    standby = manager.get_component("primary_firewall_standby")
+
+    assert active.role == ComponentRole.ACTIVE
+    assert active.status == ComponentStatus.UNAVAILABLE
+    assert active.standby_for is None
+
+    assert standby.role == ComponentRole.STANDBY
+    assert standby.standby_for == "primary_firewall"
 
     assert len(engine.recovery_journal_errors) == 1
-    assert (
-        engine.recovery_journal_errors[0]["requested_state"]
-        == "COMPLETED"
-    )
+    assert engine.recovery_journal_errors[0]["requested_state"] == "COMPLETED"
 
     records = store.get_recovery_records()
 
     assert len(records) == 1
     assert records[0]["state"] == "PREPARED"
 
-def test_aborted_journal_update_failure_preserves_rollback(
+
+
+def test_aborted_component_transition_persistence_failure_preserves_rollback(
     tmp_path,
     monkeypatch,
 ):
@@ -434,18 +445,18 @@ def test_aborted_journal_update_failure_preserves_rollback(
     store = EventStore(tmp_path / "recovery_test.db")
     engine.recovery_store = store
 
-    def fail_journal_update(recovery_id, new_state):
-        raise RuntimeError("Simulated journal failure")
+    def fail_component_transition(recovery_id, components, new_state):
+        raise RuntimeError("Simulated atomic persistence failure")
 
     monkeypatch.setattr(
         store,
-        "update_recovery_state",
-        fail_journal_update,
+        "persist_component_transition",
+        fail_component_transition,
     )
 
     with pytest.raises(
-    RuntimeError,
-    match="Failover aborted: replacement health check failed",
+        RuntimeError,
+        match="Failover aborted: replacement health check failed",
     ):
         engine.failover(
             "primary_firewall",
@@ -459,17 +470,16 @@ def test_aborted_journal_update_failure_preserves_rollback(
     assert standby.role == ComponentRole.STANDBY
 
     assert len(engine.recovery_journal_errors) == 1
-    assert (
-        engine.recovery_journal_errors[0]["requested_state"]
-        == "ABORTED"
-    )
+    assert engine.recovery_journal_errors[0]["requested_state"] == "ABORTED"
 
     records = store.get_recovery_records()
 
     assert len(records) == 1
     assert records[0]["state"] == "PREPARED"
 
-def test_compromised_component_remains_fenced_when_journal_update_fails(
+
+
+def test_compromised_component_remains_fenced_when_transition_persistence_fails(
     tmp_path,
     monkeypatch,
 ):
@@ -479,13 +489,13 @@ def test_compromised_component_remains_fenced_when_journal_update_fails(
     store = EventStore(tmp_path / "recovery_test.db")
     engine.recovery_store = store
 
-    def fail_journal_update(recovery_id, new_state):
-        raise RuntimeError("Simulated journal failure")
+    def fail_component_transition(recovery_id, components, new_state):
+        raise RuntimeError("Simulated atomic persistence failure")
 
     monkeypatch.setattr(
         store,
-        "update_recovery_state",
-        fail_journal_update,
+        "persist_component_transition",
+        fail_component_transition,
     )
 
     with pytest.raises(
@@ -511,5 +521,73 @@ def test_compromised_component_remains_fenced_when_journal_update_fails(
     assert engine.recovery_journal_errors[0]["requested_state"] == "ABORTED"
 
     records = store.get_recovery_records()
+
     assert len(records) == 1
     assert records[0]["state"] == "PREPARED"
+
+
+def test_engine_automatically_uses_component_manager_event_store(tmp_path):
+    store = EventStore(tmp_path / "component_state.db")
+    manager = ComponentManager(event_store=store)
+
+    active = SecurityComponent(
+        component_id="primary_firewall",
+        layer_id=1,
+        formation=Formation.PRIMARY,
+        function="firewall",
+        role=ComponentRole.ACTIVE,
+        status=ComponentStatus.UNAVAILABLE,
+        config_verified=True,
+    )
+
+    standby = SecurityComponent(
+        component_id="primary_firewall_standby",
+        layer_id=1,
+        formation=Formation.PRIMARY,
+        function="firewall",
+        role=ComponentRole.STANDBY,
+        status=ComponentStatus.HEALTHY,
+        standby_for="primary_firewall",
+        config_verified=True,
+    )
+
+    manager.register(active)
+    manager.register(standby)
+
+    engine = ASLFREngine(manager)
+
+    assert engine.recovery_store is store
+
+    engine.failover(
+        "primary_firewall",
+        health_check=lambda component: True,
+    )
+
+    records = store.get_recovery_records()
+
+    assert len(records) == 1
+    assert records[0]["state"] == "COMPLETED"
+
+    persisted = {
+        component["component_id"]: component
+        for component in store.get_components()
+    }
+
+    assert persisted["primary_firewall"]["role"] == "standby"
+    assert persisted["primary_firewall_standby"]["role"] == "active"
+
+
+def test_explicit_recovery_store_takes_priority_over_manager_store(
+    tmp_path,
+):
+    manager_store = EventStore(tmp_path / "manager_store.db")
+    explicit_store = EventStore(tmp_path / "explicit_store.db")
+
+    manager = ComponentManager(event_store=manager_store)
+
+    engine = ASLFREngine(
+        manager,
+        recovery_store=explicit_store,
+    )
+
+    assert engine.recovery_store is explicit_store
