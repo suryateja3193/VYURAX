@@ -10,7 +10,10 @@ class EventStore:
     """
     SQLite-backed durable storage for VYURAX security events.
 
-    Provides persistent outbox and inbox tables.
+    Provides:
+    - Persistent outgoing event outbox.
+    - Persistent incoming event inbox.
+    - Durable recovery journal for ASLFR transitions.
     """
 
     def __init__(self, database_path: str | Path):
@@ -47,7 +50,7 @@ class EventStore:
         return connection
 
     def _initialize_database(self) -> None:
-        """Create durable event storage tables."""
+        """Create durable event and recovery storage tables."""
 
         with self._lock:
             connection = self._connect()
@@ -79,6 +82,30 @@ class EventStore:
                     )
                 """)
 
+                # Durable journal for ASLFR recovery transitions.
+                connection.execute("""
+                    CREATE TABLE IF NOT EXISTS recovery_journal (
+                        recovery_id TEXT PRIMARY KEY,
+                        active_component_id TEXT NOT NULL,
+                        standby_component_id TEXT NOT NULL,
+                        formation TEXT NOT NULL
+                            CHECK(formation IN ('primary', 'secondary')),
+                        layer_id INTEGER NOT NULL
+                            CHECK(layer_id BETWEEN 1 AND 8),
+                        previous_status TEXT NOT NULL,
+                        state TEXT NOT NULL
+                            CHECK(state IN (
+                                'PREPARED',
+                                'COMPLETED',
+                                'ABORTED',
+                                'REQUIRES_RECONCILIATION'
+                            )),
+                        reason TEXT NOT NULL,
+                        created_at TEXT NOT NULL,
+                        updated_at TEXT NOT NULL
+                    )
+                """)
+
                 connection.execute("""
                     CREATE INDEX IF NOT EXISTS
                     idx_event_outbox_pending
@@ -93,6 +120,308 @@ class EventStore:
 
             finally:
                 connection.close()
+
+
+    def create_recovery_record(
+        self,
+        recovery_id: str,
+        active_component_id: str,
+        standby_component_id: str,
+        formation: str,
+        layer_id: int,
+        previous_status: str,
+        reason: str,
+    ) -> bool:
+        """Persist a new recovery intent in the PREPARED state."""
+
+        identifiers = {
+            "recovery_id": recovery_id,
+            "active_component_id": active_component_id,
+            "standby_component_id": standby_component_id,
+        }
+
+        # Require non-empty string identifiers without surrounding whitespace.
+        for field, value in identifiers.items():
+            if (
+                not isinstance(value, str)
+                or not value
+                or value != value.strip()
+            ):
+                raise ValueError(
+                    f"{field} must be a non-empty string "
+                    "without surrounding whitespace"
+                )
+
+        if active_component_id == standby_component_id:
+            raise ValueError(
+                "Active and standby component IDs must be different"
+            )
+
+        # Validate the type before checking the allowed formation values.
+        if (
+            not isinstance(formation, str)
+            or formation not in ("primary", "secondary")
+        ):
+            raise ValueError("Invalid formation")
+
+        if (
+            not isinstance(layer_id, int)
+            or isinstance(layer_id, bool)
+            or not 1 <= layer_id <= 8
+        ):
+            raise ValueError("layer_id must be an integer between 1 and 8")
+
+        valid_statuses = {
+            "healthy",
+            "degraded",
+            "unavailable",
+            "suspected_compromise",
+            "compromised",
+            "fenced",
+        }
+
+        # Validate the type before set membership to avoid TypeError.
+        if (
+            not isinstance(previous_status, str)
+            or previous_status not in valid_statuses
+        ):
+            raise ValueError("Invalid previous component status")
+
+        if not isinstance(reason, str) or not reason.strip():
+            raise ValueError("reason must be a non-empty string")
+
+        timestamp = datetime.now(timezone.utc).isoformat()
+
+        connection = self._connect()
+
+        try:
+            connection.execute("BEGIN IMMEDIATE")
+
+            connection.execute(
+                """
+                INSERT INTO recovery_journal (
+                    recovery_id,
+                    active_component_id,
+                    standby_component_id,
+                    formation,
+                    layer_id,
+                    previous_status,
+                    state,
+                    reason,
+                    created_at,
+                    updated_at
+                )
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    recovery_id,
+                    active_component_id,
+                    standby_component_id,
+                    formation,
+                    layer_id,
+                    previous_status,
+                    "PREPARED",
+                    reason,
+                    timestamp,
+                    timestamp,
+                ),
+            )
+
+            connection.commit()
+            return True
+
+        except sqlite3.IntegrityError as exc:
+            connection.rollback()
+            raise ValueError(
+                "Recovery record already exists or violates database constraints"
+            ) from exc
+
+        except Exception:
+            connection.rollback()
+            raise
+
+        finally:
+            connection.close()
+
+
+
+    def get_recovery_record(
+        self,
+        recovery_id: str,
+    ) -> dict | None:
+        """Retrieve one durable recovery journal record."""
+
+        if (
+            not isinstance(recovery_id, str)
+            or not recovery_id
+            or recovery_id != recovery_id.strip()
+        ):
+            raise ValueError(
+                "recovery_id must be a non-empty string "
+                "without surrounding whitespace"
+            )
+
+        connection = self._connect()
+
+        try:
+            row = connection.execute(
+                """
+                SELECT *
+                FROM recovery_journal
+                WHERE recovery_id = ?
+                """,
+                (recovery_id,),
+            ).fetchone()
+
+            return dict(row) if row is not None else None
+
+        finally:
+            connection.close()
+
+    def get_recovery_records(
+        self,
+        state: str | None = None,
+    ) -> list[dict]:
+        """Retrieve recovery records, optionally filtered by state."""
+
+        valid_states = {
+            "PREPARED",
+            "COMPLETED",
+            "ABORTED",
+            "REQUIRES_RECONCILIATION",
+        }
+
+        if state is not None:
+            if not isinstance(state, str) or state not in valid_states:
+                raise ValueError("Invalid recovery state")
+
+        connection = self._connect()
+
+        try:
+            if state is None:
+                rows = connection.execute(
+                    """
+                    SELECT *
+                    FROM recovery_journal
+                    ORDER BY created_at ASC, recovery_id ASC
+                    """
+                ).fetchall()
+            else:
+                rows = connection.execute(
+                    """
+                    SELECT *
+                    FROM recovery_journal
+                    WHERE state = ?
+                    ORDER BY created_at ASC, recovery_id ASC
+                    """,
+                    (state,),
+                ).fetchall()
+
+            return [dict(row) for row in rows]
+
+        finally:
+            connection.close()
+
+
+    def update_recovery_state(
+        self,
+        recovery_id: str,
+        new_state: str,
+    ) -> bool:
+        """Safely update a recovery journal state.
+
+        Only PREPARED records may transition to a terminal state.
+        Repeating the current state is treated as an idempotent success.
+        Returns False if the recovery record does not exist.
+        """
+
+        if (
+            not isinstance(recovery_id, str)
+            or not recovery_id
+            or recovery_id != recovery_id.strip()
+        ):
+            raise ValueError(
+                "recovery_id must be a non-empty string "
+                "without surrounding whitespace"
+            )
+
+        valid_states = {
+            "PREPARED",
+            "COMPLETED",
+            "ABORTED",
+            "REQUIRES_RECONCILIATION",
+        }
+
+        if not isinstance(new_state, str) or new_state not in valid_states:
+            raise ValueError("Invalid recovery state")
+
+        allowed_transitions = {
+            "PREPARED": {
+                "COMPLETED",
+                "ABORTED",
+                "REQUIRES_RECONCILIATION",
+            }
+        }
+
+        connection = self._connect()
+
+        try:
+            connection.execute("BEGIN IMMEDIATE")
+
+            row = connection.execute(
+                """
+                SELECT state
+                FROM recovery_journal
+                WHERE recovery_id = ?
+                """,
+                (recovery_id,),
+            ).fetchone()
+
+            if row is None:
+                connection.commit()
+                return False
+
+            current_state = row["state"]
+
+            # Idempotent repeat: no unnecessary database modification.
+            if current_state == new_state:
+                connection.commit()
+                return True
+
+            if new_state not in allowed_transitions.get(
+                current_state, set()
+            ):
+                raise ValueError(
+                    f"Invalid recovery transition: "
+                    f"{current_state} -> {new_state}"
+                )
+
+            timestamp = datetime.now(timezone.utc).isoformat()
+
+            connection.execute(
+                """
+                UPDATE recovery_journal
+                SET state = ?, updated_at = ?
+                WHERE recovery_id = ? AND state = ?
+                """,
+                (
+                    new_state,
+                    timestamp,
+                    recovery_id,
+                    current_state,
+                ),
+            )
+
+            connection.commit()
+            return True
+
+        except Exception:
+            connection.rollback()
+            raise
+
+        finally:
+            connection.close()
+
 
     @staticmethod
     def _serialize_event(event) -> str:
@@ -208,7 +537,6 @@ class EventStore:
             finally:
                 connection.close()
 
-
     def get_pending_events(
         self,
         now: datetime | None = None,
@@ -245,7 +573,6 @@ class EventStore:
 
             finally:
                 connection.close()
-
 
     def record_delivery_failure(
         self,
@@ -291,9 +618,7 @@ class EventStore:
 
                 attempts = row["attempts"] + 1
                 delay_seconds = min(2 ** (attempts - 1), 60)
-                next_attempt = (
-                    now.timestamp() + delay_seconds
-                )
+                next_attempt = now.timestamp() + delay_seconds
 
                 next_attempt_at = datetime.fromtimestamp(
                     next_attempt,
@@ -326,7 +651,6 @@ class EventStore:
 
             finally:
                 connection.close()
-
 
     def store_incoming_event(
         self,
@@ -446,7 +770,6 @@ class EventStore:
 
             finally:
                 connection.close()
-
 
     def acknowledge_event(self, event_id: str) -> bool:
         """

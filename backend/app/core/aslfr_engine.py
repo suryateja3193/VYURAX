@@ -1,6 +1,8 @@
 from datetime import datetime, timezone
 from threading import RLock
 from typing import Callable
+from uuid import uuid4
+
 from backend.app.core.event_queue import EventQueue
 
 from backend.app.core.component_manager import (
@@ -24,19 +26,23 @@ class ASLFREngine:
     - Rolls back failed promotions.
     - Maintains recovery logs.
     - Optionally generates authenticated security events.
+    - Optionally maintains a durable recovery journal.
     """
 
     def __init__(
         self,
         component_manager: ComponentManager,
         event_manager: EventManager | None = None,
+        recovery_store=None,
     ):
         self.component_manager = component_manager
         self.event_manager = event_manager
+        self.recovery_store = recovery_store
 
         self.recovery_log: list[dict[str, str]] = []
         self.outgoing_events = EventQueue()
         self.event_reporting_errors: list[dict[str, str]] = []
+        self.recovery_journal_errors: list[dict[str, str]] = []
         self.outbox_store = None
         self._lock = RLock()
 
@@ -56,6 +62,43 @@ class ASLFREngine:
             "outcome": outcome,
             "reason": reason,
         })
+
+    def _update_recovery_journal(
+        self,
+        recovery_id: str | None,
+        new_state: str,
+        active_id: str,
+        standby_id: str,
+    ) -> bool:
+        """Update the durable recovery journal without hiding failures."""
+
+        if self.recovery_store is None or recovery_id is None:
+            return True
+
+        try:
+            updated = self.recovery_store.update_recovery_state(
+                recovery_id,
+                new_state,
+            )
+
+            if updated is not True:
+                raise RuntimeError(
+                    "Recovery journal record was not updated."
+                )
+
+            return True
+
+        except Exception as exc:
+            self.recovery_journal_errors.append({
+                "timestamp": datetime.now(timezone.utc).isoformat(),
+                "recovery_id": recovery_id,
+                "active_component": active_id,
+                "replacement_component": standby_id,
+                "requested_state": new_state,
+                "error": str(exc),
+            })
+
+            return False
 
     def _publish_security_event(
         self,
@@ -150,7 +193,6 @@ class ASLFREngine:
                 "error": str(exc),
             })
 
-
     def failover(
         self,
         active_id: str,
@@ -173,10 +215,11 @@ class ASLFREngine:
             if active.status not in (
                 ComponentStatus.UNAVAILABLE,
                 ComponentStatus.COMPROMISED,
+                ComponentStatus.FENCED,
             ):
                 raise ValueError(
-                    "Failover requires an unavailable or "
-                    "confirmed-compromised component."
+                    "Failover requires an unavailable, compromised, or fenced "
+                    "component."
                 )
 
             standby = self.component_manager.get_authorized_standby(
@@ -184,7 +227,30 @@ class ASLFREngine:
             )
 
             previous_status = active.status
+            recovery_id = None
 
+            # Persist recovery intent before changing component roles.
+            if self.recovery_store is not None:
+                recovery_id = str(uuid4())
+
+                stored = self.recovery_store.create_recovery_record(
+                    recovery_id=recovery_id,
+                    active_component_id=active.component_id,
+                    standby_component_id=standby.component_id,
+                    formation=active.formation.value,
+                    layer_id=active.layer_id,
+                    previous_status=previous_status.value,
+                    reason="ASLFR failover initiated.",
+                )
+
+                if stored is not True:
+                    raise RuntimeError(
+                        "Failover aborted: recovery intent "
+                        "was not durably persisted."
+                    )
+
+            # Fence a compromised component before removing it
+            # from the active role.
             if previous_status == ComponentStatus.COMPROMISED:
                 active.status = ComponentStatus.FENCED
 
@@ -200,6 +266,8 @@ class ASLFREngine:
             except Exception:
                 verified = False
 
+            # Replacement verification failed: restore the previous
+            # role arrangement without restoring compromised trust.
             if not verified:
 
                 standby.role = ComponentRole.STANDBY
@@ -209,6 +277,15 @@ class ASLFREngine:
                 active.standby_for = None
 
                 reason = "Replacement failed its health check."
+
+                # Record ABORTED after rollback.
+                if recovery_id is not None:
+                    self._update_recovery_journal(
+                        recovery_id,
+                        "ABORTED",
+                        active_id,
+                        standby.component_id,
+                    )
 
                 self._record_event(
                     active_id,
@@ -229,6 +306,15 @@ class ASLFREngine:
                 )
 
             reason = "Replacement promoted and health check passed."
+
+            # Record COMPLETED after successful replacement verification.
+            if recovery_id is not None:
+                self._update_recovery_journal(
+                    recovery_id,
+                    "COMPLETED",
+                    active_id,
+                    standby.component_id,
+                )
 
             self._record_event(
                 active_id,

@@ -101,6 +101,68 @@ def test_failed_health_check_rolls_back_promotion():
 
     assert engine.recovery_log[-1]["outcome"] == "FAILED"
 
+def test_failed_failover_keeps_compromised_component_fenced():
+    manager, engine = create_test_engine(
+        active_status=ComponentStatus.COMPROMISED
+    )
+
+    with pytest.raises(RuntimeError):
+        engine.failover(
+            "primary_firewall",
+            health_check=lambda component: False,
+        )
+
+    active = manager.get_component("primary_firewall")
+    standby = manager.get_component("primary_firewall_standby")
+
+    assert active.role == ComponentRole.ACTIVE
+    assert active.status == ComponentStatus.FENCED
+    assert active.standby_for is None
+
+    assert standby.role == ComponentRole.STANDBY
+    assert standby.standby_for == "primary_firewall"
+
+    assert engine.recovery_log[-1]["outcome"] == "FAILED"
+
+
+def test_fenced_component_allows_retry_after_failed_failover():
+    manager, engine = create_test_engine(
+        active_status=ComponentStatus.COMPROMISED
+    )
+
+    # First attempt: replacement fails health verification.
+    with pytest.raises(RuntimeError):
+        engine.failover(
+            "primary_firewall",
+            health_check=lambda component: False,
+        )
+
+    active = manager.get_component("primary_firewall")
+    standby = manager.get_component("primary_firewall_standby")
+
+    assert active.role == ComponentRole.ACTIVE
+    assert active.status == ComponentStatus.FENCED
+    assert standby.role == ComponentRole.STANDBY
+
+    # Second attempt: replacement passes health verification.
+    replacement = engine.failover(
+        "primary_firewall",
+        health_check=lambda component: True,
+    )
+
+    active = manager.get_component("primary_firewall")
+
+    assert replacement.component_id == "primary_firewall_standby"
+    assert replacement.role == ComponentRole.ACTIVE
+
+    # The original component remains fenced after losing active ownership.
+    assert active.role == ComponentRole.STANDBY
+    assert active.status == ComponentStatus.FENCED
+    assert active.standby_for == replacement.component_id
+
+    assert engine.recovery_log[-1]["outcome"] == "SUCCESS"
+
+
 def test_degraded_component_does_not_trigger_failover():
     _, engine = create_test_engine(
         active_status=ComponentStatus.DEGRADED
@@ -287,3 +349,167 @@ def test_outbox_persistence_failure_does_not_undo_failover():
         "Outbox persistence failed"
         in engine.event_reporting_errors[0]["error"]
     )
+
+
+def test_successful_failover_marks_recovery_completed(tmp_path):
+    manager, engine = create_test_engine()
+    store = EventStore(tmp_path / "recovery_test.db")
+    engine.recovery_store = store
+
+    engine.failover(
+        "primary_firewall",
+        health_check=lambda component: True,
+    )
+
+    records = store.get_recovery_records()
+
+    assert len(records) == 1
+    assert records[0]["active_component_id"] == "primary_firewall"
+    assert records[0]["standby_component_id"] == "primary_firewall_standby"
+    assert records[0]["state"] == "COMPLETED"
+
+def test_failed_failover_marks_recovery_aborted(tmp_path):
+    manager, engine = create_test_engine()
+    store = EventStore(tmp_path / "recovery_test.db")
+    engine.recovery_store = store
+
+    with pytest.raises(RuntimeError):
+        engine.failover(
+            "primary_firewall",
+            health_check=lambda component: False,
+        )
+
+    records = store.get_recovery_records()
+
+    assert len(records) == 1
+    assert records[0]["state"] == "ABORTED"
+
+    active = manager.get_component("primary_firewall")
+    standby = manager.get_component("primary_firewall_standby")
+
+    assert active.role == ComponentRole.ACTIVE
+    assert standby.role == ComponentRole.STANDBY
+
+def test_journal_update_failure_does_not_reverse_successful_failover(
+    tmp_path,
+    monkeypatch,
+):
+    manager, engine = create_test_engine()
+    store = EventStore(tmp_path / "recovery_test.db")
+    engine.recovery_store = store
+
+    def fail_journal_update(recovery_id, new_state):
+        raise RuntimeError("Simulated journal failure")
+
+    monkeypatch.setattr(
+        store,
+        "update_recovery_state",
+        fail_journal_update,
+    )
+
+    replacement = engine.failover(
+        "primary_firewall",
+        health_check=lambda component: True,
+    )
+
+    assert replacement.component_id == "primary_firewall_standby"
+    assert replacement.role == ComponentRole.ACTIVE
+
+    assert len(engine.recovery_journal_errors) == 1
+    assert (
+        engine.recovery_journal_errors[0]["requested_state"]
+        == "COMPLETED"
+    )
+
+    records = store.get_recovery_records()
+
+    assert len(records) == 1
+    assert records[0]["state"] == "PREPARED"
+
+def test_aborted_journal_update_failure_preserves_rollback(
+    tmp_path,
+    monkeypatch,
+):
+    manager, engine = create_test_engine()
+    store = EventStore(tmp_path / "recovery_test.db")
+    engine.recovery_store = store
+
+    def fail_journal_update(recovery_id, new_state):
+        raise RuntimeError("Simulated journal failure")
+
+    monkeypatch.setattr(
+        store,
+        "update_recovery_state",
+        fail_journal_update,
+    )
+
+    with pytest.raises(
+    RuntimeError,
+    match="Failover aborted: replacement health check failed",
+    ):
+        engine.failover(
+            "primary_firewall",
+            health_check=lambda component: False,
+        )
+
+    active = manager.get_component("primary_firewall")
+    standby = manager.get_component("primary_firewall_standby")
+
+    assert active.role == ComponentRole.ACTIVE
+    assert standby.role == ComponentRole.STANDBY
+
+    assert len(engine.recovery_journal_errors) == 1
+    assert (
+        engine.recovery_journal_errors[0]["requested_state"]
+        == "ABORTED"
+    )
+
+    records = store.get_recovery_records()
+
+    assert len(records) == 1
+    assert records[0]["state"] == "PREPARED"
+
+def test_compromised_component_remains_fenced_when_journal_update_fails(
+    tmp_path,
+    monkeypatch,
+):
+    manager, engine = create_test_engine(
+        active_status=ComponentStatus.COMPROMISED
+    )
+    store = EventStore(tmp_path / "recovery_test.db")
+    engine.recovery_store = store
+
+    def fail_journal_update(recovery_id, new_state):
+        raise RuntimeError("Simulated journal failure")
+
+    monkeypatch.setattr(
+        store,
+        "update_recovery_state",
+        fail_journal_update,
+    )
+
+    with pytest.raises(
+        RuntimeError,
+        match="Failover aborted: replacement health check failed",
+    ):
+        engine.failover(
+            "primary_firewall",
+            health_check=lambda component: False,
+        )
+
+    active = manager.get_component("primary_firewall")
+    standby = manager.get_component("primary_firewall_standby")
+
+    assert active.role == ComponentRole.ACTIVE
+    assert active.status == ComponentStatus.FENCED
+    assert active.standby_for is None
+
+    assert standby.role == ComponentRole.STANDBY
+    assert standby.standby_for == "primary_firewall"
+
+    assert len(engine.recovery_journal_errors) == 1
+    assert engine.recovery_journal_errors[0]["requested_state"] == "ABORTED"
+
+    records = store.get_recovery_records()
+    assert len(records) == 1
+    assert records[0]["state"] == "PREPARED"
