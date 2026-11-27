@@ -1507,3 +1507,218 @@ def test_integration_engine_reports_outgoing_aslfr_events(
 
     assert status["aslfr"]["recovery_attempts"] == 1
     assert status["aslfr"]["outgoing_events"] == 1
+
+
+
+def test_suricata_telemetry_reaches_secondary_through_durable_outbox(
+    integration_dependencies,
+    tmp_path,
+):
+    import json
+    from datetime import datetime, timezone
+
+    from backend.app.core.component_manager import (
+        ComponentRole,
+        ComponentStatus,
+        Formation,
+        SecurityComponent,
+    )
+    from backend.app.core.event_store import EventStore
+    from backend.app.core.suricata_adapter import SuricataTelemetryAdapter
+
+    store = EventStore(tmp_path / "suricata-propagation.db")
+    component_manager = integration_dependencies["component_manager"]
+
+    component_manager.register(
+        SecurityComponent(
+            component_id="L1-PRIMARY-ACTIVE",
+            layer_id=1,
+            formation=Formation.PRIMARY,
+            function="external_perimeter_defense",
+            role=ComponentRole.ACTIVE,
+            status=ComponentStatus.HEALTHY,
+            config_verified=True,
+        )
+    )
+
+    engine = IntegrationEngine(
+        **integration_dependencies,
+        outbox_store=store,
+    )
+
+    adapter = SuricataTelemetryAdapter(
+        event_manager=engine.event_manager,
+        event_store=store,
+        component_manager=component_manager,
+        sensor_id="suricata-primary-01",
+        component_id="L1-PRIMARY-ACTIVE",
+    )
+
+    record = {
+        "timestamp": datetime.now(timezone.utc).isoformat(),
+        "event_type": "alert",
+        "src_ip": "192.0.2.10",
+        "src_port": 45000,
+        "dest_ip": "198.51.100.20",
+        "dest_port": 443,
+        "proto": "TCP",
+        "flow_id": 123456789,
+        "alert": {
+            "signature_id": 100001,
+            "signature": "Test suspicious connection",
+            "category": "Attempted Information Leak",
+            "severity": 2,
+        },
+    }
+
+    eve_file = tmp_path / "eve.json"
+    eve_file.write_text(json.dumps(record) + "\n", encoding="utf-8")
+
+    ingestion = adapter.ingest_file(eve_file)
+
+    assert ingestion["events_created"] == 1
+    assert engine.aslfr_engine.outgoing_events.snapshot() == []
+
+    pending = store.get_pending_events()
+    assert len(pending) == 1
+
+    event_id = pending[0].event_id
+
+    propagation = engine.propagate_pending_events()
+
+    assert propagation["delivered"] == [event_id]
+    assert propagation["failed"] == []
+    assert event_id in engine.secondary_event_manager.received_events
+    assert store.get_pending_events() == []
+    assert engine.aslfr_engine.outgoing_events.snapshot() == []
+
+
+def test_suricata_telemetry_retries_after_delivery_failure(
+    integration_dependencies,
+    tmp_path,
+    monkeypatch,
+):
+    import json
+    from datetime import datetime, timedelta, timezone
+
+    from backend.app.core.component_manager import (
+        ComponentRole,
+        ComponentStatus,
+        Formation,
+        SecurityComponent,
+    )
+    from backend.app.core.event_store import EventStore
+    from backend.app.core.suricata_adapter import SuricataTelemetryAdapter
+
+    store = EventStore(tmp_path / "suricata-retry.db")
+    component_manager = integration_dependencies["component_manager"]
+
+    component_manager.register(
+        SecurityComponent(
+            component_id="L1-PRIMARY-ACTIVE",
+            layer_id=1,
+            formation=Formation.PRIMARY,
+            function="external_perimeter_defense",
+            role=ComponentRole.ACTIVE,
+            status=ComponentStatus.HEALTHY,
+            config_verified=True,
+        )
+    )
+
+    engine = IntegrationEngine(
+        **integration_dependencies,
+        outbox_store=store,
+    )
+
+    adapter = SuricataTelemetryAdapter(
+        event_manager=engine.event_manager,
+        event_store=store,
+        component_manager=component_manager,
+        sensor_id="suricata-primary-01",
+        component_id="L1-PRIMARY-ACTIVE",
+    )
+
+    record = {
+        "timestamp": datetime.now(timezone.utc).isoformat(),
+        "event_type": "alert",
+        "src_ip": "192.0.2.10",
+        "src_port": 45000,
+        "dest_ip": "198.51.100.20",
+        "dest_port": 443,
+        "proto": "TCP",
+        "flow_id": 987654321,
+        "alert": {
+            "signature_id": 100002,
+            "signature": "Test retry connection",
+            "category": "Attempted Information Leak",
+            "severity": 2,
+        },
+    }
+
+    eve_file = tmp_path / "retry-eve.json"
+    eve_file.write_text(json.dumps(record) + "\n", encoding="utf-8")
+
+    ingestion = adapter.ingest_file(eve_file)
+    assert ingestion["events_created"] == 1
+    assert engine.aslfr_engine.outgoing_events.snapshot() == []
+
+    pending_before = store.get_pending_events()
+    assert len(pending_before) == 1
+    event_id = pending_before[0].event_id
+
+    original_deliver = engine.event_exchange.deliver
+
+    def fail_delivery(_event):
+        raise RuntimeError("Injected telemetry delivery failure.")
+
+    monkeypatch.setattr(
+        engine.event_exchange,
+        "deliver",
+        fail_delivery,
+    )
+
+    failed = engine.propagate_pending_events()
+
+    assert failed["delivered"] == []
+    assert len(failed["failed"]) == 1
+    assert failed["failed"][0]["event_id"] == event_id
+    assert len(store.get_pending_events(
+        now=datetime.now(timezone.utc) + timedelta(seconds=2)
+    )) == 1
+
+    monkeypatch.setattr(
+        engine.event_exchange,
+        "deliver",
+        original_deliver,
+    )
+
+    # Simulate an engine restart while retaining the durable SQLite outbox.
+    restarted_engine = IntegrationEngine(
+        **integration_dependencies,
+        outbox_store=store,
+    )
+
+    original_get_pending = store.get_pending_events
+    retry_time = datetime.now(timezone.utc) + timedelta(seconds=2)
+
+    monkeypatch.setattr(
+        store,
+        "get_pending_events",
+        lambda: original_get_pending(now=retry_time),
+    )
+
+    retried = restarted_engine.propagate_pending_events()
+
+    monkeypatch.setattr(
+        store,
+        "get_pending_events",
+        original_get_pending,
+    )
+
+    assert retried["delivered"] == [event_id]
+    assert retried["failed"] == []
+    assert event_id in engine.secondary_event_manager.received_events
+    assert store.get_pending_events(
+        now=retry_time + timedelta(seconds=2)
+    ) == []
+    assert engine.aslfr_engine.outgoing_events.snapshot() == []

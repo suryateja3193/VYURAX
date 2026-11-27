@@ -1,7 +1,8 @@
-
 import hmac
 import json
 import sqlite3
+import ipaddress
+import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 from threading import RLock
@@ -52,9 +53,8 @@ class EventStore:
 
         return connection
 
-
     def _initialize_database(self) -> None:
-        """Create durable event, recovery, and component storage tables."""
+        """Create durable event, recovery, component, and audit storage tables."""
 
         with self._lock:
             connection = self._connect()
@@ -266,6 +266,286 @@ class EventStore:
                     ON security_components(formation, layer_id)
                 """)
 
+                # Remove old append-only triggers before a possible table rebuild.
+                connection.execute("""
+                    DROP TRIGGER IF EXISTS trg_firewall_audit_no_update
+                """)
+
+                connection.execute("""
+                    DROP TRIGGER IF EXISTS trg_firewall_audit_no_delete
+                """)
+
+                # Inspect the existing audit table schema.
+                audit_table = connection.execute("""
+                    SELECT sql
+                    FROM sqlite_master
+                    WHERE type = 'table'
+                    AND name = 'firewall_action_audit'
+                """).fetchone()
+
+                if audit_table is None:
+                    connection.execute("""
+                        CREATE TABLE firewall_action_audit (
+                            audit_id TEXT PRIMARY KEY,
+                            action_id TEXT NOT NULL,
+                            state TEXT NOT NULL CHECK(state IN (
+                                'PROPOSED', 'DENIED', 'APPROVED',
+                                'REJECTED', 'APPLIED', 'FAILED',
+                                'ROLLED_BACK'
+                            )),
+                            action TEXT NOT NULL CHECK(action IN (
+                                'BLOCK_HOST', 'REMOVE_BLOCK'
+                            )),
+                            target_ip TEXT NOT NULL,
+                            formation TEXT NOT NULL CHECK(
+                                formation IN ('primary', 'secondary')
+                            ),
+                            component_id TEXT NOT NULL,
+                            layer_id INTEGER NOT NULL CHECK(layer_id = 1),
+                            policy_id TEXT NOT NULL,
+                            operator_id TEXT,
+                            details TEXT,
+                            created_at TEXT NOT NULL,
+                            CHECK(
+                                state NOT IN ('APPROVED', 'REJECTED')
+                                OR (
+                                    operator_id IS NOT NULL
+                                    AND length(trim(operator_id)) > 0
+                                )
+                            )
+                        )
+                    """)
+
+                elif "'DENIED'" not in audit_table["sql"]:
+                    # Migrate the existing table transactionally.
+                    connection.execute("""
+                        ALTER TABLE firewall_action_audit
+                        RENAME TO firewall_action_audit_legacy
+                    """)
+
+                    connection.execute("""
+                        CREATE TABLE firewall_action_audit (
+                            audit_id TEXT PRIMARY KEY,
+                            action_id TEXT NOT NULL,
+                            state TEXT NOT NULL CHECK(state IN (
+                                'PROPOSED', 'DENIED', 'APPROVED',
+                                'REJECTED', 'APPLIED', 'FAILED',
+                                'ROLLED_BACK'
+                            )),
+                            action TEXT NOT NULL CHECK(action IN (
+                                'BLOCK_HOST', 'REMOVE_BLOCK'
+                            )),
+                            target_ip TEXT NOT NULL,
+                            formation TEXT NOT NULL CHECK(
+                                formation IN ('primary', 'secondary')
+                            ),
+                            component_id TEXT NOT NULL,
+                            layer_id INTEGER NOT NULL CHECK(layer_id = 1),
+                            policy_id TEXT NOT NULL,
+                            operator_id TEXT,
+                            details TEXT,
+                            created_at TEXT NOT NULL,
+                            CHECK(
+                                state NOT IN ('APPROVED', 'REJECTED')
+                                OR (
+                                    operator_id IS NOT NULL
+                                    AND length(trim(operator_id)) > 0
+                                )
+                            )
+                        )
+                    """)
+
+                    connection.execute("""
+                        INSERT INTO firewall_action_audit (
+                            audit_id,
+                            action_id,
+                            state,
+                            action,
+                            target_ip,
+                            formation,
+                            component_id,
+                            layer_id,
+                            policy_id,
+                            operator_id,
+                            details,
+                            created_at
+                        )
+                        SELECT
+                            audit_id,
+                            action_id,
+                            state,
+                            action,
+                            target_ip,
+                            formation,
+                            component_id,
+                            layer_id,
+                            policy_id,
+                            operator_id,
+                            details,
+                            created_at
+                        FROM firewall_action_audit_legacy
+                    """)
+
+                    connection.execute("""
+                        DROP TABLE firewall_action_audit_legacy
+                    """)
+
+                # Recreate indexes after migration.
+                connection.execute("""
+                    CREATE INDEX IF NOT EXISTS
+                    idx_firewall_audit_action
+                    ON firewall_action_audit(
+                        action_id, created_at, audit_id
+                    )
+                """)
+
+                connection.execute("""
+                    CREATE INDEX IF NOT EXISTS
+                    idx_firewall_audit_state
+                    ON firewall_action_audit(state, created_at)
+                """)
+
+                # Restore append-only protection.
+                connection.execute("""
+                    CREATE TRIGGER trg_firewall_audit_no_update
+                    BEFORE UPDATE ON firewall_action_audit
+                    BEGIN
+                        SELECT RAISE(
+                            ABORT,
+                            'Firewall audit records are append-only'
+                        );
+                    END
+                """)
+
+                connection.execute("""
+                    CREATE TRIGGER trg_firewall_audit_no_delete
+                    BEFORE DELETE ON firewall_action_audit
+                    BEGIN
+                        SELECT RAISE(
+                            ABORT,
+                            'Firewall audit records are append-only'
+                        );
+                    END
+                """)
+
+
+                # Recreate the trigger so existing databases receive
+                # the latest source_action_id validation.
+                connection.execute("""
+                    DROP TRIGGER IF EXISTS
+                    trg_firewall_unique_active_removal
+                """)
+
+                connection.execute("""
+                    CREATE TRIGGER trg_firewall_unique_active_removal
+                    BEFORE INSERT ON firewall_action_audit
+                    WHEN NEW.action = 'REMOVE_BLOCK'
+                    AND NEW.state = 'PROPOSED'
+                    AND (
+                        CASE
+                            WHEN json_valid(NEW.details)
+                            THEN json_type(
+                                NEW.details, '$.source_action_id'
+                            )
+                            ELSE NULL
+                        END IS NOT 'text'
+                        OR length(trim(
+			    CASE
+			        WHEN json_valid(NEW.details)
+			        THEN json_extract(
+			            NEW.details, '$.source_action_id'
+			        )
+			        ELSE ''
+			    END,
+			    char(9) || char(10) || char(11) ||
+			    char(12) || char(13) || ' '
+			)) = 0
+                        OR EXISTS (
+                            SELECT 1
+                            FROM firewall_action_audit existing
+                            WHERE existing.action = 'REMOVE_BLOCK'
+                            AND existing.rowid = (
+                                SELECT MAX(latest.rowid)
+                                FROM firewall_action_audit latest
+                                WHERE latest.action_id = existing.action_id
+                            )
+                            AND existing.state IN (
+                                'PROPOSED', 'APPROVED', 'APPLIED'
+                            )
+                            AND CASE
+                                WHEN json_valid(existing.details)
+                                THEN json_type(
+                                    existing.details,
+                                    '$.source_action_id'
+                                )
+                                ELSE NULL
+                            END = 'text'
+                            AND json_extract(
+                                existing.details, '$.source_action_id'
+                            ) = json_extract(
+                                NEW.details, '$.source_action_id'
+                            )
+                        )
+                    )
+                    BEGIN
+                        SELECT RAISE(
+                            ABORT,
+                            'Invalid or already active managed block removal'
+                        );
+                    END
+                """)
+
+
+
+                # Durable Suricata EVE ingestion checkpoints.
+                connection.execute("""
+                    CREATE TABLE IF NOT EXISTS suricata_eve_checkpoints (
+                        sensor_id TEXT NOT NULL,
+                        device_id INTEGER NOT NULL,
+                        inode_id INTEGER NOT NULL,
+                        offset INTEGER NOT NULL CHECK(offset >= 0),
+                        updated_at TEXT NOT NULL,
+                        PRIMARY KEY(sensor_id, device_id, inode_id)
+                    )
+                """)
+
+                # Track individual source records to prevent duplicate ingestion.
+                connection.execute("""
+                    CREATE TABLE IF NOT EXISTS suricata_processed_records (
+                        sensor_id TEXT NOT NULL,
+                        device_id INTEGER NOT NULL,
+                        inode_id INTEGER NOT NULL,
+                        start_offset INTEGER NOT NULL
+                            CHECK(start_offset >= 0),
+                        end_offset INTEGER NOT NULL
+                            CHECK(end_offset > start_offset),
+                        record_hash TEXT NOT NULL
+                            CHECK(length(record_hash) = 64),
+                        outcome TEXT NOT NULL
+                            CHECK(outcome IN (
+                                'EVENT_CREATED',
+                                'IGNORED',
+                                'REJECTED'
+                            )),
+                        event_id TEXT,
+                        processed_at TEXT NOT NULL,
+                        PRIMARY KEY(
+                            sensor_id,
+                            device_id,
+                            inode_id,
+                            start_offset,
+                            end_offset
+                        )
+                    )
+                """)
+
+                connection.execute("""
+                    CREATE INDEX IF NOT EXISTS
+                    idx_suricata_processed_event
+                    ON suricata_processed_records(event_id)
+                """)
+
+                # Preserve the existing event outbox index.
                 connection.execute("""
                     CREATE INDEX IF NOT EXISTS
                     idx_event_outbox_pending
@@ -274,12 +554,361 @@ class EventStore:
 
                 connection.commit()
 
+
+
             except Exception:
                 connection.rollback()
                 raise
 
             finally:
                 connection.close()
+
+    def create_firewall_action_record(
+        self,
+        action_id: str,
+        action: str,
+        target_ip: str,
+        formation: str,
+        component_id: str,
+        policy_id: str,
+        details: str | None = None,
+    ) -> bool:
+        """Persist a new firewall action proposal."""
+
+        identifiers = {
+            "action_id": action_id,
+            "component_id": component_id,
+            "policy_id": policy_id,
+        }
+
+        for field, value in identifiers.items():
+            if (
+                not isinstance(value, str)
+                or not value
+                or value != value.strip()
+            ):
+                raise ValueError(
+                    f"{field} must be a non-empty string "
+                    "without surrounding whitespace"
+                )
+
+        if action not in ("BLOCK_HOST", "REMOVE_BLOCK"):
+            raise ValueError("Invalid firewall action")
+
+        if (
+            not isinstance(target_ip, str)
+            or not target_ip
+            or target_ip != target_ip.strip()
+        ):
+            raise ValueError("Invalid target IP address")
+
+        try:
+            target_ip = str(ipaddress.ip_address(target_ip))
+        except ValueError as exc:
+            raise ValueError(
+                "target_ip must be an individual IPv4 or IPv6 address"
+            ) from exc
+
+        if formation not in ("primary", "secondary"):
+            raise ValueError("Invalid firewall formation")
+
+        if details is not None and (
+            not isinstance(details, str) or len(details) > 1000
+        ):
+            raise ValueError("details must be a string of at most 1000 characters")
+
+        audit_id = uuid.uuid4().hex
+        timestamp = datetime.now(timezone.utc).isoformat()
+
+        connection = self._connect()
+
+        try:
+            connection.execute("BEGIN IMMEDIATE")
+            existing = connection.execute(
+                """
+                SELECT 1
+                FROM firewall_action_audit
+                WHERE action_id = ?
+                LIMIT 1
+                """,
+                (action_id,),
+            ).fetchone()
+
+            if existing is not None:
+                raise ValueError(
+                    "Firewall action ID already exists"
+                )
+            connection.execute(
+                """
+                INSERT INTO firewall_action_audit (
+                    audit_id,
+                    action_id,
+                    state,
+                    action,
+                    target_ip,
+                    formation,
+                    component_id,
+                    layer_id,
+                    policy_id,
+                    operator_id,
+                    details,
+                    created_at
+                )
+                VALUES (?, ?, 'PROPOSED', ?, ?, ?, ?, 1, ?, NULL, ?, ?)
+                """,
+                (
+                    audit_id,
+                    action_id,
+                    action,
+                    target_ip,
+                    formation,
+                    component_id,
+                    policy_id,
+                    details,
+                    timestamp,
+                ),
+            )
+
+            connection.commit()
+            return True
+
+        except sqlite3.IntegrityError as exc:
+            connection.rollback()
+            raise ValueError(
+                "Firewall action proposal violates audit constraints"
+            ) from exc
+
+        except Exception:
+            connection.rollback()
+            raise
+
+        finally:
+            connection.close()
+
+    def append_firewall_action_transition(
+        self,
+        action_id: str,
+        new_state: str,
+        operator_id: str | None = None,
+        details: str | None = None,
+    ) -> bool:
+        """Append a validated, immutable firewall action transition."""
+
+        if (
+            not isinstance(action_id, str)
+            or not action_id
+            or action_id != action_id.strip()
+        ):
+            raise ValueError("Invalid firewall action ID")
+
+        valid_states = {
+            "DENIED",
+            "APPROVED",
+            "REJECTED",
+            "APPLIED",
+            "FAILED",
+            "ROLLED_BACK",
+        }
+
+        if not isinstance(new_state, str) or new_state not in valid_states:
+            raise ValueError("Invalid firewall action state")
+
+        if new_state in ("APPROVED", "REJECTED"):
+            if (
+                not isinstance(operator_id, str)
+                or not operator_id
+                or operator_id != operator_id.strip()
+            ):
+                raise ValueError(
+                    "An identified human operator is required"
+                )
+        elif operator_id is not None:
+            if (
+                not isinstance(operator_id, str)
+                or not operator_id
+                or operator_id != operator_id.strip()
+            ):
+                raise ValueError("Invalid operator ID")
+
+        if details is not None and (
+            not isinstance(details, str) or len(details) > 1000
+        ):
+            raise ValueError(
+                "details must be a string of at most 1000 characters"
+            )
+
+        allowed_transitions = {
+            "PROPOSED": {"DENIED", "APPROVED", "REJECTED"},
+            "APPROVED": {"APPLIED", "FAILED"},
+            "APPLIED": {"ROLLED_BACK"},
+        }
+
+        connection = self._connect()
+
+        try:
+            connection.execute("BEGIN IMMEDIATE")
+
+            current = connection.execute(
+                """
+                SELECT *
+                FROM firewall_action_audit
+                WHERE action_id = ?
+                ORDER BY rowid DESC
+                LIMIT 1
+                """,
+                (action_id,),
+            ).fetchone()
+
+            if current is None:
+                raise ValueError("Firewall action proposal does not exist")
+
+            current_state = current["state"]
+
+            if new_state not in allowed_transitions.get(
+                current_state, set()
+            ):
+                raise ValueError(
+                    f"Invalid firewall action transition: "
+                    f"{current_state} -> {new_state}"
+                )
+
+            audit_id = uuid.uuid4().hex
+            timestamp = datetime.now(timezone.utc).isoformat()
+
+            connection.execute(
+                """
+                INSERT INTO firewall_action_audit (
+                    audit_id,
+                    action_id,
+                    state,
+                    action,
+                    target_ip,
+                    formation,
+                    component_id,
+                    layer_id,
+                    policy_id,
+                    operator_id,
+                    details,
+                    created_at
+                )
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    audit_id,
+                    action_id,
+                    new_state,
+                    current["action"],
+                    current["target_ip"],
+                    current["formation"],
+                    current["component_id"],
+                    current["layer_id"],
+                    current["policy_id"],
+                    operator_id,
+                    details,
+                    timestamp,
+                ),
+            )
+
+            connection.commit()
+            return True
+
+        except Exception:
+            connection.rollback()
+            raise
+
+        finally:
+            connection.close()
+
+    def get_firewall_action_history(
+        self,
+        action_id: str,
+    ) -> list[dict]:
+        """Retrieve the complete immutable history of one firewall action."""
+
+        if (
+            not isinstance(action_id, str)
+            or not action_id
+            or action_id != action_id.strip()
+        ):
+            raise ValueError("Invalid firewall action ID")
+
+        connection = self._connect()
+
+        try:
+            rows = connection.execute(
+                """
+                SELECT *
+                FROM firewall_action_audit
+                WHERE action_id = ?
+                ORDER BY rowid ASC
+                """,
+                (action_id,),
+            ).fetchall()
+
+            return [dict(row) for row in rows]
+
+        finally:
+            connection.close()
+
+    def get_firewall_action_records(
+        self,
+        action_id: str | None = None,
+        state: str | None = None,
+    ) -> list[dict]:
+        """Retrieve firewall audit records with optional filters."""
+
+        valid_states = {
+            "PROPOSED",
+            "DENIED",
+            "APPROVED",
+            "REJECTED",
+            "APPLIED",
+            "FAILED",
+            "ROLLED_BACK",
+        }
+
+        if action_id is not None and (
+            not isinstance(action_id, str)
+            or not action_id
+            or action_id != action_id.strip()
+        ):
+            raise ValueError("Invalid firewall action ID")
+
+        if state is not None and (
+            not isinstance(state, str) or state not in valid_states
+        ):
+            raise ValueError("Invalid firewall action state")
+
+        conditions = []
+        parameters = []
+
+        if action_id is not None:
+            conditions.append("action_id = ?")
+            parameters.append(action_id)
+
+        if state is not None:
+            conditions.append("state = ?")
+            parameters.append(state)
+
+        query = "SELECT * FROM firewall_action_audit"
+
+        if conditions:
+            query += " WHERE " + " AND ".join(conditions)
+
+        query += " ORDER BY rowid ASC"
+
+        connection = self._connect()
+
+        try:
+            rows = connection.execute(
+                query,
+                parameters,
+            ).fetchall()
+
+            return [dict(row) for row in rows]
+
+        finally:
+            connection.close()
 
 
     def create_recovery_record(
@@ -575,14 +1204,44 @@ class EventStore:
         finally:
             connection.close()
 
+
     @staticmethod
     def _serialize_event(event) -> str:
-        """Serialize a SecurityEvent into canonical JSON."""
+        """Serialize a validated SecurityEvent into canonical JSON."""
 
         from backend.app.core.event_manager import SecurityEvent
 
         if not isinstance(event, SecurityEvent):
             raise ValueError("Invalid security event.")
+
+        if (
+            not isinstance(event.event_id, str)
+            or not event.event_id.strip()
+            or event.event_id != event.event_id.strip()
+        ):
+            raise ValueError("Invalid event ID.")
+
+        if (
+            not isinstance(event.layer_id, int)
+            or isinstance(event.layer_id, bool)
+            or not 1 <= event.layer_id <= 8
+        ):
+            raise ValueError("Invalid event layer.")
+
+        for field, value in (
+            ("source formation", event.source_formation),
+            ("target formation", event.target_formation),
+            ("event type", event.event_type),
+            ("severity", event.severity),
+            ("component ID", event.component_id),
+            ("timestamp", event.timestamp),
+            ("signature", event.signature),
+        ):
+            if not isinstance(value, str) or not value.strip():
+                raise ValueError(f"Invalid event {field}.")
+
+        if not isinstance(event.payload, dict):
+            raise ValueError("Invalid event payload.")
 
         event_data = {
             "event_id": event.event_id,
@@ -607,14 +1266,39 @@ class EventStore:
         except (TypeError, ValueError) as exc:
             raise ValueError("Event cannot be serialized.") from exc
 
+
     @staticmethod
     def _deserialize_event(event_data: str):
-        """Reconstruct a SecurityEvent from stored JSON."""
+        """Reconstruct a SecurityEvent from strict stored JSON."""
 
         from backend.app.core.event_manager import SecurityEvent
 
+        def reject_constant(value):
+            raise ValueError(
+                f"Non-standard JSON constant: {value}"
+            )
+
+        def reject_duplicate_keys(pairs):
+            result = {}
+
+            for key, value in pairs:
+                if key in result:
+                    raise ValueError(
+                        f"Duplicate JSON key: {key}"
+                    )
+                result[key] = value
+
+            return result
+
         try:
-            data = json.loads(event_data)
+            if not isinstance(event_data, str):
+                raise ValueError("Stored event data must be a string.")
+
+            data = json.loads(
+                event_data,
+                parse_constant=reject_constant,
+                object_pairs_hook=reject_duplicate_keys,
+            )
 
             if not isinstance(data, dict):
                 raise ValueError("Invalid stored event.")
@@ -622,7 +1306,9 @@ class EventStore:
             return SecurityEvent(**data)
 
         except (TypeError, ValueError, json.JSONDecodeError) as exc:
-            raise ValueError("Stored event data is invalid.") from exc
+            raise ValueError(
+                "Stored event data is invalid."
+            ) from exc
 
     def store_outgoing_event(self, event) -> bool:
         """
@@ -686,6 +1372,310 @@ class EventStore:
                 connection.rollback()
                 raise
 
+            finally:
+                connection.close()
+
+    def get_suricata_checkpoint(
+        self,
+        sensor_id: str,
+        device_id: int,
+        inode_id: int,
+    ) -> int:
+        """Return the last committed byte offset for a Suricata log."""
+
+        if not isinstance(sensor_id, str) or not sensor_id.strip():
+            raise ValueError("Sensor ID cannot be empty.")
+
+        for name, value in (
+            ("Device ID", device_id),
+            ("Inode ID", inode_id),
+        ):
+            if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+                raise ValueError(f"{name} must be a non-negative integer.")
+
+        with self._lock:
+            connection = self._connect()
+            try:
+                row = connection.execute(
+                    """
+                    SELECT offset
+                    FROM suricata_eve_checkpoints
+                    WHERE sensor_id = ?
+                      AND device_id = ?
+                      AND inode_id = ?
+                    """,
+                    (sensor_id, device_id, inode_id),
+                ).fetchone()
+
+                return 0 if row is None else row["offset"]
+            finally:
+                connection.close()
+
+    def process_suricata_record(
+        self,
+        *,
+        sensor_id: str,
+        device_id: int,
+        inode_id: int,
+        start_offset: int,
+        end_offset: int,
+        record_hash: str,
+        outcome: str,
+        event=None,
+    ) -> bool:
+        """
+        Atomically persist a Suricata record outcome and advance its checkpoint.
+
+        Returns False for an identical record already processed.
+        """
+
+        if not isinstance(sensor_id, str) or not sensor_id.strip():
+            raise ValueError("Sensor ID cannot be empty.")
+
+        if len(sensor_id) > 128:
+            raise ValueError("Sensor ID is too long.")
+
+        for name, value in (
+            ("Device ID", device_id),
+            ("Inode ID", inode_id),
+            ("Start offset", start_offset),
+            ("End offset", end_offset),
+        ):
+            if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+                raise ValueError(f"{name} must be a non-negative integer.")
+
+        if end_offset <= start_offset:
+            raise ValueError("End offset must be greater than start offset.")
+
+        if (
+            not isinstance(record_hash, str)
+            or len(record_hash) != 64
+            or any(character not in "0123456789abcdefABCDEF" for character in record_hash)
+        ):
+            raise ValueError("Record hash must be a 64-character SHA-256 digest.")
+
+        record_hash = record_hash.lower()
+
+        if outcome not in ("EVENT_CREATED", "IGNORED", "REJECTED"):
+            raise ValueError("Invalid Suricata record outcome.")
+
+        serialized = None
+        event_id = None
+
+        if outcome == "EVENT_CREATED":
+            if event is None:
+                raise ValueError("EVENT_CREATED requires a security event.")
+
+            serialized = self._serialize_event(event)
+            event_id = event.event_id
+
+            if not event_id.strip():
+                raise ValueError("Event ID cannot be empty.")
+        elif event is not None:
+            raise ValueError("Only EVENT_CREATED may include an event.")
+
+        processed_at = datetime.now(timezone.utc).isoformat()
+
+        with self._lock:
+            connection = self._connect()
+
+            try:
+                connection.execute("BEGIN IMMEDIATE")
+
+                existing = connection.execute(
+                    """
+                    SELECT record_hash, outcome, event_id
+                    FROM suricata_processed_records
+                    WHERE sensor_id = ?
+                      AND device_id = ?
+                      AND inode_id = ?
+                      AND start_offset = ?
+                      AND end_offset = ?
+                    """,
+                    (
+                        sensor_id,
+                        device_id,
+                        inode_id,
+                        start_offset,
+                        end_offset,
+                    ),
+                ).fetchone()
+
+                if existing is not None:
+                    if (
+                        existing["record_hash"] != record_hash
+                        or existing["outcome"] != outcome
+                        or existing["event_id"] != event_id
+                    ):
+                        raise ValueError(
+                            "Source record position was reused with different content."
+                        )
+
+                    if outcome == "EVENT_CREATED":
+                        stored_event = connection.execute(
+                            """
+                            SELECT event_data
+                            FROM event_outbox
+                            WHERE event_id = ?
+                            """,
+                            (event_id,),
+                        ).fetchone()
+
+                        if (
+                            stored_event is None
+                            or stored_event["event_data"] != serialized
+                        ):
+                            raise ValueError(
+                                "Replayed source record has conflicting event content."
+                            )
+
+                    connection.commit()
+                    return False
+
+                checkpoint = connection.execute(
+                    """
+                    SELECT offset
+                    FROM suricata_eve_checkpoints
+                    WHERE sensor_id = ?
+                      AND device_id = ?
+                      AND inode_id = ?
+                    """,
+                    (sensor_id, device_id, inode_id),
+                ).fetchone()
+
+                current_offset = 0 if checkpoint is None else checkpoint["offset"]
+
+                if start_offset != current_offset:
+                    raise ValueError(
+                        "Suricata record does not begin at the current checkpoint."
+                    )
+
+                if serialized is not None:
+                    connection.execute(
+                        """
+                        INSERT OR IGNORE INTO event_outbox (
+                            event_id,
+                            event_data,
+                            status,
+                            attempts,
+                            next_attempt_at,
+                            created_at
+                        )
+                        VALUES (?, ?, 'PENDING', 0, ?, ?)
+                        """,
+                        (event_id, serialized, processed_at, processed_at),
+                    )
+
+                    stored_event = connection.execute(
+                        """
+                        SELECT event_data
+                        FROM event_outbox
+                        WHERE event_id = ?
+                        """,
+                        (event_id,),
+                    ).fetchone()
+
+                    if (
+                        stored_event is None
+                        or stored_event["event_data"] != serialized
+                    ):
+                        raise ValueError(
+                            "Event ID already exists with different content."
+                        )
+
+                connection.execute(
+                    """
+                    INSERT INTO suricata_processed_records (
+                        sensor_id,
+                        device_id,
+                        inode_id,
+                        start_offset,
+                        end_offset,
+                        record_hash,
+                        outcome,
+                        event_id,
+                        processed_at
+                    )
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    (
+                        sensor_id,
+                        device_id,
+                        inode_id,
+                        start_offset,
+                        end_offset,
+                        record_hash.lower(),
+                        outcome,
+                        event_id,
+                        processed_at,
+                    ),
+                )
+
+                connection.execute(
+                    """
+                    INSERT INTO suricata_eve_checkpoints (
+                        sensor_id,
+                        device_id,
+                        inode_id,
+                        offset,
+                        updated_at
+                    )
+                    VALUES (?, ?, ?, ?, ?)
+                    ON CONFLICT(sensor_id, device_id, inode_id)
+                    DO UPDATE SET
+                        offset = excluded.offset,
+                        updated_at = excluded.updated_at
+                    """,
+                    (
+                        sensor_id,
+                        device_id,
+                        inode_id,
+                        end_offset,
+                        processed_at,
+                    ),
+                )
+
+                connection.commit()
+                return True
+
+            except Exception:
+                connection.rollback()
+                raise
+
+            finally:
+                connection.close()
+
+    def get_suricata_processed_records(
+        self,
+        sensor_id: str,
+        device_id: int,
+        inode_id: int,
+    ) -> list[dict]:
+        """Return ordered durable source-record fingerprints for one file."""
+
+        if not isinstance(sensor_id, str) or not sensor_id.strip():
+            raise ValueError("Sensor ID cannot be empty.")
+
+        for name, value in (("Device ID", device_id), ("Inode ID", inode_id)):
+            if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+                raise ValueError(f"{name} must be a non-negative integer.")
+
+        with self._lock:
+            connection = self._connect()
+            try:
+                rows = connection.execute(
+                    """
+                    SELECT start_offset, end_offset, record_hash, outcome
+                    FROM suricata_processed_records
+                    WHERE sensor_id = ?
+                      AND device_id = ?
+                      AND inode_id = ?
+                    ORDER BY start_offset, end_offset
+                    """,
+                    (sensor_id, device_id, inode_id),
+                ).fetchall()
+
+                return [dict(row) for row in rows]
             finally:
                 connection.close()
 
@@ -858,9 +1848,16 @@ class EventStore:
 
         if (
             not isinstance(fingerprint, str)
-            or not fingerprint.strip()
+            or len(fingerprint) != 64
+            or any(
+                character not in "0123456789abcdef"
+                for character in fingerprint
+            )
         ):
-            raise ValueError("Event fingerprint cannot be empty.")
+            raise ValueError(
+                "Event fingerprint must be a 64-character "
+                "lowercase SHA-256 digest."
+            )
 
         accepted_at = datetime.now(timezone.utc).isoformat()
 
@@ -1473,8 +2470,22 @@ class EventStore:
                         "Components do not match the recovery record."
                     )
 
-                # Validate formation and layer ownership.
+                # Validate component types before comparing values.
+                # bool is a subclass of int in Python, so explicitly
+                # reject Boolean values for layer_id.
                 for component in components:
+                    if (
+                        isinstance(component.layer_id, bool)
+                        or not isinstance(component.layer_id, int)
+                        or not 1 <= component.layer_id <= 8
+                    ):
+                        raise ValueError("Invalid component layer.")
+
+                    if not isinstance(component.config_verified, bool):
+                        raise ValueError(
+                            "config_verified must be a boolean."
+                        )
+
                     formation = self._component_value(
                         component.formation
                     )

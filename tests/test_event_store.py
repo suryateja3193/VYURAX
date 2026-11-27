@@ -1812,3 +1812,132 @@ def test_startup_rejects_legacy_database_with_conflicting_recovery_ownership(
         ("legacy-recovery-001", "PREPARED"),
         ("legacy-recovery-002", "PREPARED"),
     ]
+
+
+def test_firewall_audit_migration_preserves_records_and_indexes(tmp_path):
+    database_path = tmp_path / "legacy_firewall_audit.db"
+
+    # Initialize the surrounding EventStore schema first.
+    EventStore(database_path)
+
+    # Replace the audit table with its previous schema, which did not
+    # support the DENIED state.
+    connection = sqlite3.connect(database_path)
+
+    try:
+        connection.execute("DROP TRIGGER IF EXISTS trg_firewall_audit_no_update")
+        connection.execute("DROP TRIGGER IF EXISTS trg_firewall_audit_no_delete")
+        connection.execute("DROP INDEX IF EXISTS idx_firewall_audit_action")
+        connection.execute("DROP INDEX IF EXISTS idx_firewall_audit_state")
+        connection.execute("DROP TABLE firewall_action_audit")
+
+        connection.execute("""
+            CREATE TABLE firewall_action_audit (
+                audit_id TEXT PRIMARY KEY,
+                action_id TEXT NOT NULL,
+                state TEXT NOT NULL CHECK(state IN (
+                    'PROPOSED', 'APPROVED', 'REJECTED',
+                    'APPLIED', 'FAILED', 'ROLLED_BACK'
+                )),
+                action TEXT NOT NULL CHECK(action IN (
+                    'BLOCK_HOST', 'REMOVE_BLOCK'
+                )),
+                target_ip TEXT NOT NULL,
+                formation TEXT NOT NULL CHECK(
+                    formation IN ('primary', 'secondary')
+                ),
+                component_id TEXT NOT NULL,
+                layer_id INTEGER NOT NULL CHECK(layer_id = 1),
+                policy_id TEXT NOT NULL,
+                operator_id TEXT,
+                details TEXT,
+                created_at TEXT NOT NULL
+            )
+        """)
+
+        # Reproduce the legacy indexes retaining their names when
+        # the old table is renamed during migration.
+        connection.execute("""
+            CREATE INDEX idx_firewall_audit_action
+            ON firewall_action_audit(action_id, created_at, audit_id)
+        """)
+        connection.execute("""
+            CREATE INDEX idx_firewall_audit_state
+            ON firewall_action_audit(state, created_at)
+        """)
+
+        connection.execute("""
+            INSERT INTO firewall_action_audit (
+                audit_id, action_id, state, action, target_ip,
+                formation, component_id, layer_id, policy_id,
+                operator_id, details, created_at
+            )
+            VALUES (
+                'legacy-audit-001', 'legacy-action-001', 'PROPOSED',
+                'BLOCK_HOST', '192.0.2.10', 'primary',
+                'L1-PRIMARY-ACTIVE', 1, 'legacy-policy',
+                NULL, 'Legacy proposal', '2026-01-01T00:00:00+00:00'
+            )
+        """)
+
+        connection.commit()
+    finally:
+        connection.close()
+
+    # Startup must migrate the old table without losing its record.
+    EventStore(database_path)
+
+    connection = sqlite3.connect(database_path)
+
+    try:
+        record = connection.execute("""
+            SELECT audit_id, action_id, state, details
+            FROM firewall_action_audit
+            WHERE action_id = 'legacy-action-001'
+        """).fetchone()
+
+        assert record == (
+            "legacy-audit-001",
+            "legacy-action-001",
+            "PROPOSED",
+            "Legacy proposal",
+        )
+
+        indexes = {
+            row[0]
+            for row in connection.execute("""
+                SELECT name
+                FROM sqlite_master
+                WHERE type = 'index'
+                  AND tbl_name = 'firewall_action_audit'
+            """)
+        }
+
+        assert "idx_firewall_audit_action" in indexes
+        assert "idx_firewall_audit_state" in indexes
+
+        legacy_table = connection.execute("""
+            SELECT 1
+            FROM sqlite_master
+            WHERE type = 'table'
+              AND name = 'firewall_action_audit_legacy'
+        """).fetchone()
+
+        assert legacy_table is None
+
+    finally:
+        connection.close()
+
+@pytest.mark.parametrize(
+    "event_data",
+    [
+        '{"event_id":"first","event_id":"second"}',
+        '{"payload":{"value":1,"value":2}}',
+        '{"payload":{"value":NaN}}',
+        '{"payload":{"value":Infinity}}',
+        '{"payload":{"value":-Infinity}}',
+    ],
+)
+def test_deserialize_event_rejects_non_strict_json(event_data):
+    with pytest.raises(ValueError, match="Stored event data is invalid"):
+        EventStore._deserialize_event(event_data)
