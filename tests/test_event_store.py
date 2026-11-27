@@ -1,4 +1,4 @@
-
+import sqlite3
 import pytest
 from datetime import datetime, timedelta, timezone
 
@@ -11,6 +11,9 @@ from backend.app.core.component_manager import (
     Formation,
     SecurityComponent,
 )
+
+from concurrent.futures import ThreadPoolExecutor
+from threading import Barrier
 
 
 TEST_SECRET = b"VYURAX_TEST_SECRET_32_BYTES_LONG!!"
@@ -1389,3 +1392,423 @@ def test_persist_component_transition_unknown_recovery(
     ) is False
 
     assert event_store.get_components() == []
+
+@pytest.mark.parametrize(
+    ("standby_status", "config_verified"),
+    [
+        (ComponentStatus.DEGRADED, True),
+        (ComponentStatus.HEALTHY, False),
+    ],
+)
+def test_persist_component_transition_rejects_untrusted_standby(
+    event_store,
+    standby_status,
+    config_verified,
+):
+    create_test_recovery_record(event_store)
+
+    old_active = create_test_component()
+    old_active.role = ComponentRole.STANDBY
+    old_active.status = ComponentStatus.UNAVAILABLE
+    old_active.standby_for = "primary-firewall-standby"
+
+    new_active = create_test_standby_component()
+    new_active.role = ComponentRole.ACTIVE
+    new_active.standby_for = None
+    new_active.status = standby_status
+    new_active.config_verified = config_verified
+
+    with pytest.raises(ValueError):
+        event_store.persist_component_transition(
+            "recovery-component-001",
+            (old_active, new_active),
+            "COMPLETED",
+        )
+
+    journal = event_store.get_recovery_record(
+        "recovery-component-001"
+    )
+
+    assert journal["state"] == "PREPARED"
+    assert event_store.get_components() == []
+
+@pytest.mark.parametrize(
+    ("second_active", "second_standby"),
+    [
+        ("firewall-01", "firewall-03"),
+        ("firewall-03", "firewall-02"),
+        ("firewall-02", "firewall-03"),
+        ("firewall-03", "firewall-01"),
+    ],
+)
+def test_create_recovery_record_rejects_overlapping_unresolved_ownership(
+    event_store,
+    second_active,
+    second_standby,
+):
+    event_store.create_recovery_record(
+        recovery_id="recovery-ownership-001",
+        active_component_id="firewall-01",
+        standby_component_id="firewall-02",
+        formation="primary",
+        layer_id=1,
+        previous_status="healthy",
+        reason="First recovery operation",
+    )
+
+    with pytest.raises(ValueError):
+        event_store.create_recovery_record(
+            recovery_id="recovery-ownership-002",
+            active_component_id=second_active,
+            standby_component_id=second_standby,
+            formation="primary",
+            layer_id=1,
+            previous_status="healthy",
+            reason="Overlapping recovery operation",
+        )
+
+    records = event_store.get_recovery_records()
+
+    assert len(records) == 1
+    assert records[0]["recovery_id"] == "recovery-ownership-001"
+    assert records[0]["state"] == "PREPARED"
+
+
+@pytest.mark.parametrize(
+    "terminal_state",
+    [
+        "COMPLETED",
+        "ABORTED",
+    ],
+)
+def test_terminal_recovery_releases_component_ownership(
+    event_store,
+    terminal_state,
+):
+    event_store.create_recovery_record(
+        recovery_id="recovery-release-001",
+        active_component_id="firewall-01",
+        standby_component_id="firewall-02",
+        formation="primary",
+        layer_id=1,
+        previous_status="healthy",
+        reason="Testing ownership release",
+    )
+
+    assert event_store.update_recovery_state(
+        "recovery-release-001",
+        terminal_state,
+    ) is True
+
+    assert event_store.create_recovery_record(
+        recovery_id="recovery-release-002",
+        active_component_id="firewall-01",
+        standby_component_id="firewall-02",
+        formation="primary",
+        layer_id=1,
+        previous_status="healthy",
+        reason="Testing ownership reuse",
+    ) is True
+
+
+def test_reconciliation_required_recovery_retains_component_ownership(
+    event_store,
+):
+    event_store.create_recovery_record(
+        recovery_id="recovery-reconcile-001",
+        active_component_id="firewall-01",
+        standby_component_id="firewall-02",
+        formation="primary",
+        layer_id=1,
+        previous_status="healthy",
+        reason="Testing reconciliation ownership",
+    )
+
+    assert event_store.update_recovery_state(
+        "recovery-reconcile-001",
+        "REQUIRES_RECONCILIATION",
+    ) is True
+
+    with pytest.raises(ValueError):
+        event_store.create_recovery_record(
+            recovery_id="recovery-reconcile-002",
+            active_component_id="firewall-03",
+            standby_component_id="firewall-01",
+            formation="primary",
+            layer_id=1,
+            previous_status="healthy",
+            reason="Testing blocked ownership reuse",
+        )
+
+    record = event_store.get_recovery_record(
+        "recovery-reconcile-001"
+    )
+
+    assert record["state"] == "REQUIRES_RECONCILIATION"
+
+def test_primary_and_secondary_recovery_ownership_is_independent(
+    event_store,
+):
+    assert event_store.create_recovery_record(
+        recovery_id="recovery-primary-001",
+        active_component_id="primary-firewall-01",
+        standby_component_id="primary-firewall-02",
+        formation="primary",
+        layer_id=1,
+        previous_status="healthy",
+        reason="Testing primary recovery isolation",
+    ) is True
+
+    assert event_store.create_recovery_record(
+        recovery_id="recovery-secondary-001",
+        active_component_id="secondary-firewall-01",
+        standby_component_id="secondary-firewall-02",
+        formation="secondary",
+        layer_id=1,
+        previous_status="healthy",
+        reason="Testing secondary recovery isolation",
+    ) is True
+
+    records = event_store.get_recovery_records()
+
+    assert len(records) == 2
+    assert {record["formation"] for record in records} == {
+        "primary",
+        "secondary",
+    }
+
+def test_recovery_ownership_update_rejects_component_collision(
+    event_store,
+):
+    event_store.create_recovery_record(
+        recovery_id="recovery-update-001",
+        active_component_id="firewall-01",
+        standby_component_id="firewall-02",
+        formation="primary",
+        layer_id=1,
+        previous_status="healthy",
+        reason="First recovery operation",
+    )
+
+    event_store.create_recovery_record(
+        recovery_id="recovery-update-002",
+        active_component_id="firewall-03",
+        standby_component_id="firewall-04",
+        formation="primary",
+        layer_id=1,
+        previous_status="healthy",
+        reason="Second recovery operation",
+    )
+
+    connection = event_store._connect()
+
+    try:
+        with pytest.raises(sqlite3.IntegrityError):
+            connection.execute(
+                """
+                UPDATE recovery_journal
+                SET standby_component_id = ?
+                WHERE recovery_id = ?
+                """,
+                ("firewall-01", "recovery-update-002"),
+            )
+    finally:
+        connection.close()
+
+    first = event_store.get_recovery_record(
+        "recovery-update-001"
+    )
+    second = event_store.get_recovery_record(
+        "recovery-update-002"
+    )
+
+    assert first["standby_component_id"] == "firewall-02"
+    assert second["standby_component_id"] == "firewall-04"
+
+def test_concurrent_recovery_creation_prevents_duplicate_ownership(
+    tmp_path,
+):
+    database_path = tmp_path / "concurrent_recovery.db"
+
+    first_store = EventStore(database_path)
+    second_store = EventStore(database_path)
+
+    barrier = Barrier(2)
+
+    def create_recovery(store, recovery_id):
+        barrier.wait()
+
+        try:
+            store.create_recovery_record(
+                recovery_id=recovery_id,
+                active_component_id="firewall-01",
+                standby_component_id="firewall-02",
+                formation="primary",
+                layer_id=1,
+                previous_status="healthy",
+                reason="Concurrent recovery ownership test",
+            )
+            return "CREATED"
+        except ValueError:
+            return "REJECTED"
+
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        first = executor.submit(
+            create_recovery,
+            first_store,
+            "recovery-concurrent-001",
+        )
+        second = executor.submit(
+            create_recovery,
+            second_store,
+            "recovery-concurrent-002",
+        )
+
+        results = [first.result(), second.result()]
+
+    assert results.count("CREATED") == 1
+    assert results.count("REJECTED") == 1
+
+    records = first_store.get_recovery_records()
+
+    assert len(records) == 1
+    assert records[0]["state"] == "PREPARED"
+    assert records[0]["active_component_id"] == "firewall-01"
+    assert records[0]["standby_component_id"] == "firewall-02"
+
+def test_unresolved_recovery_ownership_survives_database_restart(
+    tmp_path,
+):
+    database_path = tmp_path / "recovery_restart.db"
+
+    first_store = EventStore(database_path)
+
+    first_store.create_recovery_record(
+        recovery_id="recovery-restart-001",
+        active_component_id="firewall-01",
+        standby_component_id="firewall-02",
+        formation="primary",
+        layer_id=1,
+        previous_status="healthy",
+        reason="Testing ownership persistence across restart",
+    )
+
+    reopened_store = EventStore(database_path)
+
+    record = reopened_store.get_recovery_record(
+        "recovery-restart-001"
+    )
+
+    assert record is not None
+    assert record["state"] == "PREPARED"
+
+    with pytest.raises(ValueError):
+        reopened_store.create_recovery_record(
+            recovery_id="recovery-restart-002",
+            active_component_id="firewall-03",
+            standby_component_id="firewall-01",
+            formation="primary",
+            layer_id=1,
+            previous_status="healthy",
+            reason="Testing ownership after restart",
+        )
+
+    records = reopened_store.get_recovery_records()
+
+    assert len(records) == 1
+    assert records[0]["recovery_id"] == "recovery-restart-001"
+
+def test_startup_rejects_legacy_database_with_conflicting_recovery_ownership(
+    tmp_path,
+):
+    database_path = tmp_path / "legacy_recovery.db"
+
+    connection = sqlite3.connect(database_path)
+
+    try:
+        connection.execute("""
+            CREATE TABLE recovery_journal (
+                recovery_id TEXT PRIMARY KEY,
+                active_component_id TEXT NOT NULL,
+                standby_component_id TEXT NOT NULL,
+                formation TEXT NOT NULL,
+                layer_id INTEGER NOT NULL,
+                previous_status TEXT NOT NULL,
+                state TEXT NOT NULL,
+                reason TEXT NOT NULL,
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            )
+        """)
+
+        connection.executemany(
+            """
+            INSERT INTO recovery_journal (
+                recovery_id,
+                active_component_id,
+                standby_component_id,
+                formation,
+                layer_id,
+                previous_status,
+                state,
+                reason,
+                created_at,
+                updated_at
+            )
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            [
+                (
+                    "legacy-recovery-001",
+                    "firewall-01",
+                    "firewall-02",
+                    "primary",
+                    1,
+                    "healthy",
+                    "PREPARED",
+                    "Legacy recovery one",
+                    "2026-11-27T00:00:00+00:00",
+                    "2026-11-27T00:00:00+00:00",
+                ),
+                (
+                    "legacy-recovery-002",
+                    "firewall-03",
+                    "firewall-01",
+                    "primary",
+                    1,
+                    "healthy",
+                    "PREPARED",
+                    "Legacy recovery two",
+                    "2026-11-27T00:01:00+00:00",
+                    "2026-11-27T00:01:00+00:00",
+                ),
+            ],
+        )
+
+        connection.commit()
+
+    finally:
+        connection.close()
+
+    with pytest.raises(
+        RuntimeError,
+        match="Conflicting unresolved ASLFR recovery ownership detected",
+    ):
+        EventStore(database_path)
+
+    # Verify that startup detection did not rewrite recovery history.
+    connection = sqlite3.connect(database_path)
+
+    try:
+        records = connection.execute("""
+            SELECT recovery_id, state
+            FROM recovery_journal
+            ORDER BY recovery_id
+        """).fetchall()
+    finally:
+        connection.close()
+
+    assert records == [
+        ("legacy-recovery-001", "PREPARED"),
+        ("legacy-recovery-002", "PREPARED"),
+    ]

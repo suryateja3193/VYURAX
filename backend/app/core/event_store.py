@@ -52,6 +52,7 @@ class EventStore:
 
         return connection
 
+
     def _initialize_database(self) -> None:
         """Create durable event, recovery, and component storage tables."""
 
@@ -109,6 +110,123 @@ class EventStore:
                     )
                 """)
 
+                # Prevent overlapping component ownership across
+                # unresolved ASLFR recovery operations.
+                connection.execute("""
+                    CREATE TRIGGER IF NOT EXISTS
+                    trg_recovery_ownership_insert
+                    BEFORE INSERT ON recovery_journal
+                    WHEN NEW.state IN (
+                        'PREPARED',
+                        'REQUIRES_RECONCILIATION'
+                    )
+                    AND EXISTS (
+                        SELECT 1
+                        FROM recovery_journal
+                        WHERE state IN (
+                            'PREPARED',
+                            'REQUIRES_RECONCILIATION'
+                        )
+                        AND (
+                            active_component_id IN (
+                                NEW.active_component_id,
+                                NEW.standby_component_id
+                            )
+                            OR
+                            standby_component_id IN (
+                                NEW.active_component_id,
+                                NEW.standby_component_id
+                            )
+                        )
+                    )
+                    BEGIN
+                        SELECT RAISE(
+                            ABORT,
+                            'Component already claimed by unresolved recovery'
+                        );
+                    END
+                """)
+
+                connection.execute("""
+                    CREATE TRIGGER IF NOT EXISTS
+                    trg_recovery_ownership_update
+                    BEFORE UPDATE OF
+                        active_component_id,
+                        standby_component_id,
+                        state
+                    ON recovery_journal
+                    WHEN NEW.state IN (
+                        'PREPARED',
+                        'REQUIRES_RECONCILIATION'
+                    )
+                    AND EXISTS (
+                        SELECT 1
+                        FROM recovery_journal
+                        WHERE recovery_id != NEW.recovery_id
+                        AND state IN (
+                            'PREPARED',
+                            'REQUIRES_RECONCILIATION'
+                        )
+                        AND (
+                            active_component_id IN (
+                                NEW.active_component_id,
+                                NEW.standby_component_id
+                            )
+                            OR
+                            standby_component_id IN (
+                                NEW.active_component_id,
+                                NEW.standby_component_id
+                            )
+                        )
+                    )
+                    BEGIN
+                        SELECT RAISE(
+                            ABORT,
+                            'Component already claimed by unresolved recovery'
+                        );
+                    END
+                """)
+
+                # Audit existing unresolved recovery records.
+                # Triggers protect new writes but do not retroactively
+                # validate records already present in an older database.
+                unresolved_records = connection.execute("""
+                    SELECT
+                        recovery_id,
+                        active_component_id,
+                        standby_component_id
+                    FROM recovery_journal
+                    WHERE state IN (
+                        'PREPARED',
+                        'REQUIRES_RECONCILIATION'
+                    )
+                    ORDER BY recovery_id
+                """).fetchall()
+
+                claimed_components = {}
+
+                for record in unresolved_records:
+                    recovery_id = record["recovery_id"]
+
+                    for component_id in (
+                        record["active_component_id"],
+                        record["standby_component_id"],
+                    ):
+                        existing_owner = claimed_components.get(component_id)
+
+                        if (
+                            existing_owner is not None
+                            and existing_owner != recovery_id
+                        ):
+                            raise RuntimeError(
+                                "Conflicting unresolved ASLFR recovery "
+                                f"ownership detected for component "
+                                f"{component_id!r}: recovery "
+                                f"{existing_owner!r} and {recovery_id!r}."
+                            )
+
+                        claimed_components[component_id] = recovery_id
+
                 # Durable component state for ASLFR recovery.
                 connection.execute("""
                     CREATE TABLE IF NOT EXISTS security_components (
@@ -162,6 +280,7 @@ class EventStore:
 
             finally:
                 connection.close()
+
 
     def create_recovery_record(
         self,
@@ -1259,6 +1378,7 @@ class EventStore:
                 connection.close()
 
 
+
     def persist_component_transition(
         self,
         recovery_id: str,
@@ -1353,7 +1473,7 @@ class EventStore:
                         "Components do not match the recovery record."
                     )
 
-                # Validate the component pair against the recovery record.
+                # Validate formation and layer ownership.
                 for component in components:
                     formation = self._component_value(
                         component.formation
@@ -1369,7 +1489,11 @@ class EventStore:
                         )
 
                 # Both components must represent the same function.
-                if first.function != second.function:
+                if (
+                    not isinstance(first.function, str)
+                    or not isinstance(second.function, str)
+                    or first.function != second.function
+                ):
                     raise ValueError(
                         "Recovery components must have the same function."
                     )
@@ -1403,7 +1527,22 @@ class EventStore:
                     original_standby.role
                 )
 
+                # Validate the recovery outcome and component roles.
                 if new_state == "COMPLETED":
+
+                    # Only a healthy, configuration-verified standby
+                    # is authorized to become the new active component.
+                    if (
+                        self._component_value(
+                            original_standby.status
+                        ) != "healthy"
+                        or original_standby.config_verified is not True
+                    ):
+                        raise ValueError(
+                            "Standby must be healthy and have "
+                            "verified configuration before promotion."
+                        )
+
                     if (
                         original_active_role != "standby"
                         or original_active.standby_for
@@ -1481,6 +1620,7 @@ class EventStore:
                     connection.commit()
                     return True
 
+                # Validate and persist both component snapshots.
                 for component in components:
                     component_id = component.component_id
                     layer_id = component.layer_id
@@ -1584,6 +1724,8 @@ class EventStore:
                         ),
                     )
 
+                # Atomically transition the journal after both snapshots
+                # have been successfully written.
                 if current_state == "PREPARED":
                     cursor = connection.execute(
                         """
