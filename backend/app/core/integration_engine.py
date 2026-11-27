@@ -1,3 +1,4 @@
+
 from datetime import datetime, timezone
 from threading import RLock
 
@@ -67,6 +68,7 @@ class IntegrationEngine:
     }
 
     VALID_FORMATIONS = {"primary", "secondary"}
+
     OUTBOX_STORE_METHODS = (
         "store_outgoing_event",
         "get_pending_events",
@@ -99,7 +101,10 @@ class IntegrationEngine:
         # In-memory event delivery tracking.
         self.delivered_event_ids: set[str] = set()
         self.event_delivery_errors: list[dict[str, str]] = []
+
+        # Independent synchronization boundaries.
         self._delivery_lock = RLock()
+        self._cadr_operation_lock = RLock()
 
         self._validate_dependencies()
 
@@ -139,7 +144,6 @@ class IntegrationEngine:
             "policy_validator": self.policy_validator,
         }
 
-        # Validate every required module interface.
         for dependency_name, dependency in dependencies.items():
             self._require_methods(
                 dependency_name,
@@ -167,13 +171,11 @@ class IntegrationEngine:
                 "Event Manager instance."
             )
 
-        # Primary Event Manager must belong to primary formation.
         if self.event_manager.local_formation != "primary":
             raise ValueError(
                 "Primary Event Manager must belong to primary formation."
             )
 
-        # Secondary Event Manager must belong to secondary formation.
         if self.secondary_event_manager.local_formation != "secondary":
             raise ValueError(
                 "Secondary Event Manager must belong to secondary formation."
@@ -208,7 +210,6 @@ class IntegrationEngine:
                 "Policy Validator instance."
             )
 
-        # Both Event Managers must use the same prototype exchange secret.
         if (
             self.event_manager.shared_secret
             != self.secondary_event_manager.shared_secret
@@ -218,7 +219,6 @@ class IntegrationEngine:
                 "exchange secret."
             )
 
-        # Validate formation identifiers.
         for manager_name, manager in (
             ("Primary", self.event_manager),
             ("Secondary", self.secondary_event_manager),
@@ -228,7 +228,6 @@ class IntegrationEngine:
                     f"{manager_name} Event Manager has an invalid "
                     "local formation."
                 )
-
 
         # Validate and connect the optional durable outgoing event store.
         aslfr_outbox = getattr(
@@ -259,8 +258,6 @@ class IntegrationEngine:
 
             self.aslfr_engine.outbox_store = self.outbox_store
 
-
-
     def propagate_pending_events(self) -> dict[str, list]:
         """
         Deliver pending ASLFR events.
@@ -278,7 +275,6 @@ class IntegrationEngine:
         with self._delivery_lock:
             queued_events = self.aslfr_engine.outgoing_events.snapshot()
 
-            # Preserve the existing in-memory delivery implementation.
             if self.outbox_store is None:
                 for event in queued_events:
                     event_id = None
@@ -326,7 +322,7 @@ class IntegrationEngine:
 
                 return results
 
-            # First persist queued events. Repeated inserts are idempotent.
+            # Persist queued events. Repeated inserts are idempotent.
             for event in queued_events:
                 event_id = getattr(event, "event_id", None)
 
@@ -358,7 +354,6 @@ class IntegrationEngine:
                     self.event_delivery_errors.append(error_record)
                     results["failed"].append(error_record)
 
-            # SQLite is authoritative for pending delivery.
             try:
                 pending_events = self.outbox_store.get_pending_events()
 
@@ -439,7 +434,6 @@ class IntegrationEngine:
 
         return results
 
-
     def request_failover(
         self,
         component_id: str,
@@ -448,8 +442,11 @@ class IntegrationEngine:
         """
         Request an explicit ASLFR failover through the integration boundary.
 
-        ASLFR remains responsible for standby authorization, fencing,
-        health verification, rollback, and recovery-journal persistence.
+        ASLFR retains standby authorization, fencing, health verification,
+        rollback, and recovery-journal persistence.
+
+        Serialize failover with CADR strategy rotation and formation
+        advancement to prevent conflicting operational transitions.
         """
 
         if (
@@ -466,10 +463,12 @@ class IntegrationEngine:
                 "A callable health check is required for failover."
             )
 
-        return self.aslfr_engine.failover(
-            component_id,
-            health_check=health_check,
-        )
+        with self._cadr_operation_lock:
+            return self.aslfr_engine.failover(
+                component_id,
+                health_check=health_check,
+            )
+
 
     def rotate_strategy(
         self,
@@ -478,7 +477,7 @@ class IntegrationEngine:
         health_check=None,
     ):
         """
-        Request an explicit CADR strategy rotation.
+        Request an explicitly verified CADR strategy rotation.
 
         CADR remains responsible for strategy verification,
         policy validation, transition authorization, health checks,
@@ -508,16 +507,19 @@ class IntegrationEngine:
                 "Current and target strategy IDs must be different."
             )
 
-        if health_check is not None and not callable(health_check):
+        if not callable(health_check):
             raise ValueError(
-                "Health check must be callable when provided."
+                "Health check must be callable for rotation."
             )
 
-        return self.cadr_engine.rotate(
-            current_strategy_id,
-            target_strategy_id,
-            health_check=health_check,
-        )
+        # Serialize CADR rotation with formation advancement.
+        with self._cadr_operation_lock:
+            return self.cadr_engine.rotate(
+                current_strategy_id,
+                target_strategy_id,
+                health_check=health_check,
+            )
+
 
     def advance_formation(self, formation: str):
         """
@@ -529,14 +531,15 @@ class IntegrationEngine:
 
         if (
             not isinstance(formation, str)
-            or formation not in ("primary", "secondary")
+            or formation not in self.VALID_FORMATIONS
         ):
             raise ValueError(
                 "Formation must be 'primary' or 'secondary'."
             )
 
-        return self.rotation_coordinator.advance(formation)
-
+        # Serialize formation advancement with strategy rotation.
+        with self._cadr_operation_lock:
+            return self.rotation_coordinator.advance(formation)
 
     def get_lifecycle_status(self) -> dict:
         """

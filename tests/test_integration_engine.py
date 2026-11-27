@@ -875,6 +875,41 @@ def test_integration_engine_requests_successful_failover(
     assert replacement.role == ComponentRole.ACTIVE
     assert active.role == ComponentRole.STANDBY
 
+def test_failover_holds_cadr_operation_lock(
+    integration_dependencies,
+    monkeypatch,
+):
+    engine = create_integration_engine(integration_dependencies)
+
+    calls = {}
+
+    def successful_failover(component_id, health_check):
+        is_owned = engine._cadr_operation_lock._is_owned()
+
+        calls["component_id"] = component_id
+        calls["health_check"] = health_check
+        calls["lock_owned"] = is_owned
+
+        return "failover-success"
+
+    monkeypatch.setattr(
+        engine.aslfr_engine,
+        "failover",
+        successful_failover,
+    )
+
+    health_check = lambda component: True
+
+    result = engine.request_failover(
+        "primary-firewall",
+        health_check=health_check,
+    )
+
+    assert result == "failover-success"
+    assert calls["component_id"] == "primary-firewall"
+    assert calls["health_check"] is health_check
+    assert calls["lock_owned"] is True
+    assert engine._cadr_operation_lock._is_owned() is False
 
 @pytest.mark.parametrize(
     "component_id",
@@ -1012,6 +1047,16 @@ def test_integration_engine_rejects_identical_strategy_ids(
             "primary-layer-1-a",
         )
 
+def test_integration_engine_rejects_missing_rotation_health_check(
+    integration_dependencies,
+):
+    engine = create_integration_engine(integration_dependencies)
+
+    with pytest.raises(ValueError, match="Health check"):
+        engine.rotate_strategy(
+            "primary-layer-1-a",
+            "primary-layer-1-b",
+        )
 
 def test_integration_engine_rejects_invalid_rotation_health_check(
     integration_dependencies,
@@ -1048,6 +1093,7 @@ def test_integration_engine_preserves_cadr_rotation_failure(
         engine.rotate_strategy(
             "primary-layer-1-a",
             "primary-layer-1-b",
+            health_check=lambda strategy: True,
         )
 
 @pytest.mark.parametrize(
@@ -1323,6 +1369,7 @@ def test_integration_engine_reports_successful_rotation_history(
     engine.rotate_strategy(
         "primary-layer-1-a",
         "primary-layer-1-b",
+        health_check=lambda strategy: True,
     )
 
     status = engine.get_lifecycle_status()

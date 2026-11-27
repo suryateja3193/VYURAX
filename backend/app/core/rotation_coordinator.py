@@ -1,6 +1,7 @@
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from enum import Enum
+from threading import RLock
 
 
 class RotationDirection(str, Enum):
@@ -36,14 +37,14 @@ class RotationCoordinator:
     """
 
     def __init__(self):
+        self._lock = RLock()
 
-        self.formations = {
+        self._formations = {
             "primary": FormationState(
                 formation="Chakravyuham",
                 direction=RotationDirection.CLOCKWISE,
                 layer_sequence=tuple(range(1, 9)),
             ),
-
             "secondary": FormationState(
                 formation="Chakrashakata",
                 direction=RotationDirection.ANTICLOCKWISE,
@@ -51,15 +52,25 @@ class RotationCoordinator:
             ),
         }
 
-    def get_state(self, formation: str) -> FormationState:
-        """Return the current coordination state."""
+    def _get_internal_state(self, formation: str) -> FormationState:
+        """Retrieve an internal formation state while holding the lock."""
 
-        if formation not in self.formations:
+        if (
+            not isinstance(formation, str)
+            or formation not in self._formations
+        ):
             raise ValueError(
                 f"Unknown formation: {formation}"
             )
 
-        return self.formations[formation]
+        return self._formations[formation]
+
+    def get_state(self, formation: str) -> FormationState:
+        """Return a defensive snapshot of the current coordination state."""
+
+        with self._lock:
+            state = self._get_internal_state(formation)
+            return replace(state)
 
     def advance(self, formation: str) -> int:
         """
@@ -68,34 +79,39 @@ class RotationCoordinator:
         Returns the newly selected layer.
         """
 
-        state = self.get_state(formation)
+        with self._lock:
+            state = self._get_internal_state(formation)
 
-        state.current_index += 1
+            next_index = state.current_index + 1
 
-        if state.current_index >= len(state.layer_sequence):
-            state.current_index = 0
-            state.cycle_count += 1
+            if next_index >= len(state.layer_sequence):
+                next_index = 0
+                state.cycle_count += 1
 
-        return state.current_layer
+            state.current_index = next_index
+
+            return state.current_layer
 
     def reset(self, formation: str) -> None:
         """Reset one formation without affecting the other."""
 
-        state = self.get_state(formation)
+        with self._lock:
+            state = self._get_internal_state(formation)
 
-        state.current_index = 0
-        state.cycle_count = 0
+            state.current_index = 0
+            state.cycle_count = 0
 
     def get_all_states(self) -> dict:
-        """Return a snapshot of both formation states."""
+        """Return a consistent snapshot of both formation states."""
 
-        return {
-            name: {
-                "formation": state.formation,
-                "direction": state.direction.value,
-                "current_layer": state.current_layer,
-                "layer_sequence": state.layer_sequence,
-                "cycle_count": state.cycle_count,
+        with self._lock:
+            return {
+                name: {
+                    "formation": state.formation,
+                    "direction": state.direction.value,
+                    "current_layer": state.current_layer,
+                    "layer_sequence": state.layer_sequence,
+                    "cycle_count": state.cycle_count,
+                }
+                for name, state in self._formations.items()
             }
-            for name, state in self.formations.items()
-        }

@@ -188,13 +188,29 @@ def test_second_initial_activation_is_rejected():
 def test_successful_strategy_rotation():
     engine, first, second = create_engine_with_two_strategies()
 
-    result = engine.rotate("strategy-A", "strategy-B")
+    result = engine.rotate(
+        "strategy-A",
+        "strategy-B",
+        health_check=lambda strategy: True,
+    )
 
     assert result is second
     assert first.status == RotationStatus.INACTIVE
     assert second.status == RotationStatus.ACTIVE
     assert engine.active_strategies[("primary", 1)] == "strategy-B"
     assert engine.rotation_history[-1].success is True
+
+
+def test_rotation_without_health_check_is_rejected():
+    engine, first, second = create_engine_with_two_strategies()
+
+    with pytest.raises(ValueError, match="health check"):
+        engine.rotate("strategy-A", "strategy-B")
+
+    assert first.status == RotationStatus.ACTIVE
+    assert second.status == RotationStatus.INACTIVE
+    assert engine.active_strategies[("primary", 1)] == "strategy-A"
+    assert engine.rotation_history == []
 
 
 def test_policy_violating_target_strategy_cannot_rotate():
@@ -208,11 +224,14 @@ def test_policy_violating_target_strategy_cannot_rotate():
 
     engine.register_strategy(first)
     engine.register_strategy(second)
-
     engine.activate_initial_strategy("strategy-A")
 
     with pytest.raises(ValueError, match="Policy validation failed"):
-        engine.rotate("strategy-A", "strategy-B")
+        engine.rotate(
+            "strategy-A",
+            "strategy-B",
+            health_check=lambda strategy: True,
+        )
 
     assert first.status == RotationStatus.ACTIVE
     assert second.status == RotationStatus.INACTIVE
@@ -231,7 +250,11 @@ def test_cross_layer_rotation_is_rejected():
     engine.activate_initial_strategy("strategy-A")
 
     with pytest.raises(ValueError):
-        engine.rotate("strategy-A", "strategy-B")
+        engine.rotate(
+            "strategy-A",
+            "strategy-B",
+            health_check=lambda strategy: True,
+        )
 
     assert first.status == RotationStatus.ACTIVE
     assert second.status == RotationStatus.INACTIVE
@@ -249,7 +272,11 @@ def test_cross_formation_rotation_is_rejected():
     engine.activate_initial_strategy("strategy-A")
 
     with pytest.raises(ValueError):
-        engine.rotate("strategy-A", "strategy-B")
+        engine.rotate(
+            "strategy-A",
+            "strategy-B",
+            health_check=lambda strategy: True,
+        )
 
     assert first.status == RotationStatus.ACTIVE
     assert second.status == RotationStatus.INACTIVE
@@ -266,7 +293,11 @@ def test_unverified_target_strategy_cannot_be_activated():
     engine.activate_initial_strategy("strategy-A")
 
     with pytest.raises(ValueError):
-        engine.rotate("strategy-A", "strategy-B")
+        engine.rotate(
+            "strategy-A",
+            "strategy-B",
+            health_check=lambda strategy: True,
+        )
 
     assert first.status == RotationStatus.ACTIVE
     assert second.status == RotationStatus.INACTIVE
@@ -291,10 +322,32 @@ def test_failed_health_check_rolls_back_rotation():
     assert engine.rotation_history[-1].success is False
 
 
+def test_health_check_exception_rolls_back_rotation():
+    engine, first, second = create_engine_with_two_strategies()
+
+    def failing_health_check(strategy):
+        raise RuntimeError("Health verification unavailable.")
+
+    with pytest.raises(
+        RuntimeError,
+        match="Health verification unavailable",
+    ):
+        engine.rotate(
+            "strategy-A",
+            "strategy-B",
+            health_check=failing_health_check,
+        )
+
+    assert first.status == RotationStatus.ACTIVE
+    assert second.status == RotationStatus.INACTIVE
+    assert engine.active_strategies[("primary", 1)] == "strategy-A"
+    assert engine.rotation_history[-1].success is False
+
+
 def test_invalid_health_check_is_rejected_without_state_change():
     engine, first, second = create_engine_with_two_strategies()
 
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="health check"):
         engine.rotate(
             "strategy-A",
             "strategy-B",
@@ -310,9 +363,197 @@ def test_invalid_health_check_is_rejected_without_state_change():
 def test_same_strategy_rotation_is_rejected():
     engine, first, second = create_engine_with_two_strategies()
 
-    with pytest.raises(ValueError):
-        engine.rotate("strategy-A", "strategy-A")
+    with pytest.raises(ValueError, match="same strategy"):
+        engine.rotate(
+            "strategy-A",
+            "strategy-A",
+            health_check=lambda strategy: True,
+        )
 
     assert first.status == RotationStatus.ACTIVE
     assert second.status == RotationStatus.INACTIVE
 
+def test_rotation_rate_limit_allows_five_and_rejects_sixth(
+    monkeypatch,
+):
+    clock = [100.0]
+
+    monkeypatch.setattr(
+        "backend.app.core.cadr_engine.monotonic",
+        lambda: clock[0],
+    )
+
+    engine = CADREngine(
+        policy_validator=create_policy_validator(),
+    )
+
+    strategies = [
+        create_strategy(f"strategy-{index}")
+        for index in range(7)
+    ]
+
+    for strategy in strategies:
+        engine.register_strategy(strategy)
+
+    engine.activate_initial_strategy("strategy-0")
+
+    for index in range(5):
+        engine.rotate(
+            f"strategy-{index}",
+            f"strategy-{index + 1}",
+            health_check=lambda strategy: True,
+        )
+
+    with pytest.raises(RuntimeError, match="rate limit exceeded"):
+        engine.rotate(
+            "strategy-5",
+            "strategy-6",
+            health_check=lambda strategy: True,
+        )
+
+    assert strategies[5].status == RotationStatus.ACTIVE
+    assert strategies[6].status == RotationStatus.INACTIVE
+    assert engine.active_strategies[("primary", 1)] == "strategy-5"
+    assert len(engine.rotation_history) == 5
+
+
+def test_failed_health_check_consumes_rotation_attempt(
+    monkeypatch,
+):
+    clock = [100.0]
+
+    monkeypatch.setattr(
+        "backend.app.core.cadr_engine.monotonic",
+        lambda: clock[0],
+    )
+
+    engine = CADREngine(
+        policy_validator=create_policy_validator(),
+        max_rotations_per_window=1,
+    )
+
+    first = create_strategy("strategy-A")
+    second = create_strategy("strategy-B")
+
+    engine.register_strategy(first)
+    engine.register_strategy(second)
+    engine.activate_initial_strategy("strategy-A")
+
+    with pytest.raises(RuntimeError, match="health check failed"):
+        engine.rotate(
+            "strategy-A",
+            "strategy-B",
+            health_check=lambda strategy: False,
+        )
+
+    assert first.status == RotationStatus.ACTIVE
+    assert second.status == RotationStatus.INACTIVE
+    assert engine.rotation_history[-1].success is False
+
+    with pytest.raises(RuntimeError, match="rate limit exceeded"):
+        engine.rotate(
+            "strategy-A",
+            "strategy-B",
+            health_check=lambda strategy: True,
+        )
+
+    assert first.status == RotationStatus.ACTIVE
+    assert second.status == RotationStatus.INACTIVE
+    assert len(engine.rotation_history) == 1
+
+
+def test_expired_rotation_attempt_leaves_rolling_window(
+    monkeypatch,
+):
+    clock = [100.0]
+
+    monkeypatch.setattr(
+        "backend.app.core.cadr_engine.monotonic",
+        lambda: clock[0],
+    )
+
+    engine = CADREngine(
+        policy_validator=create_policy_validator(),
+        max_rotations_per_window=1,
+        rotation_window_seconds=60,
+    )
+
+    first = create_strategy("strategy-A")
+    second = create_strategy("strategy-B")
+    third = create_strategy("strategy-C")
+
+    for strategy in (first, second, third):
+        engine.register_strategy(strategy)
+
+    engine.activate_initial_strategy("strategy-A")
+
+    engine.rotate(
+        "strategy-A",
+        "strategy-B",
+        health_check=lambda strategy: True,
+    )
+
+    clock[0] = 161.0
+
+    result = engine.rotate(
+        "strategy-B",
+        "strategy-C",
+        health_check=lambda strategy: True,
+    )
+
+    assert result is third
+    assert second.status == RotationStatus.INACTIVE
+    assert third.status == RotationStatus.ACTIVE
+    assert len(engine.rotation_history) == 2
+
+
+def test_rotation_rate_limits_are_isolated_by_formation_and_layer(
+    monkeypatch,
+):
+    clock = [100.0]
+
+    monkeypatch.setattr(
+        "backend.app.core.cadr_engine.monotonic",
+        lambda: clock[0],
+    )
+
+    engine = CADREngine(
+        policy_validator=create_policy_validator(),
+        max_rotations_per_window=1,
+    )
+
+    primary_layer_one = ("primary", 1)
+    primary_layer_two = ("primary", 2)
+    secondary_layer_one = ("secondary", 1)
+
+    engine._enforce_rotation_rate_limit(primary_layer_one)
+
+    engine._enforce_rotation_rate_limit(primary_layer_two)
+    engine._enforce_rotation_rate_limit(secondary_layer_one)
+
+    with pytest.raises(RuntimeError, match="rate limit exceeded"):
+        engine._enforce_rotation_rate_limit(primary_layer_one)
+
+
+@pytest.mark.parametrize(
+    "limit",
+    [0, -1, 1.5, True, "5"],
+)
+def test_invalid_rotation_attempt_limit_is_rejected(limit):
+    with pytest.raises(ValueError, match="positive integer"):
+        CADREngine(
+            policy_validator=create_policy_validator(),
+            max_rotations_per_window=limit,
+        )
+
+
+@pytest.mark.parametrize(
+    "window",
+    [0, -1, float("inf"), float("-inf"), float("nan"), True, "60"],
+)
+def test_invalid_rotation_window_is_rejected(window):
+    with pytest.raises(ValueError, match="positive finite number"):
+        CADREngine(
+            policy_validator=create_policy_validator(),
+            rotation_window_seconds=window,
+        )

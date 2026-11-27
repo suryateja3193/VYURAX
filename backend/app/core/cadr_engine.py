@@ -1,9 +1,9 @@
-
+import math
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from enum import Enum
 from threading import RLock
-
+from time import monotonic
 
 class RotationStatus(str, Enum):
     ACTIVE = "ACTIVE"
@@ -35,66 +35,97 @@ class RotationRecord:
 class CADREngine:
     VALID_FORMATIONS = {"primary", "secondary"}
 
-    def __init__(self, policy_validator):
-        """Initialize CADR with a mandatory policy validator."""
+    def __init__(
+        self,
+        policy_validator,
+        max_rotations_per_window=5,
+        rotation_window_seconds=60.0,
+    ):
+        """Initialize CADR with policy and rotation-rate safeguards."""
 
         if not callable(getattr(policy_validator, "validate", None)):
             raise ValueError("A valid policy validator is required.")
 
+        if (
+            not isinstance(max_rotations_per_window, int)
+            or isinstance(max_rotations_per_window, bool)
+            or max_rotations_per_window <= 0
+        ):
+            raise ValueError(
+                "Maximum rotations per window must be a positive integer."
+            )
+
+        if (
+            not isinstance(rotation_window_seconds, (int, float))
+            or isinstance(rotation_window_seconds, bool)
+            or not math.isfinite(rotation_window_seconds)
+            or rotation_window_seconds <= 0
+        ):
+            raise ValueError(
+                "Rotation window must be a positive finite number."
+            )
+
         self.policy_validator = policy_validator
+        self.max_rotations_per_window = max_rotations_per_window
+        self.rotation_window_seconds = float(rotation_window_seconds)
+
         self.strategies: dict[str, DefensiveStrategy] = {}
         self.active_strategies: dict[tuple[str, int], str] = {}
         self.rotation_history: list[RotationRecord] = []
+
+        self._rotation_attempts: dict[tuple[str, int], list[float]] = {}
         self._lock = RLock()
 
     def register_strategy(self, strategy: DefensiveStrategy):
         """Register a defensive strategy after validating its metadata."""
 
-        if not isinstance(strategy, DefensiveStrategy):
-            raise ValueError("Invalid defensive strategy.")
+        with self._lock:
+            if not isinstance(strategy, DefensiveStrategy):
+                raise ValueError("Invalid defensive strategy.")
 
-        if (
-            not isinstance(strategy.strategy_id, str)
-            or not strategy.strategy_id.strip()
-        ):
-            raise ValueError("Strategy ID cannot be empty.")
+            if (
+                not isinstance(strategy.strategy_id, str)
+                or not strategy.strategy_id.strip()
+            ):
+                raise ValueError("Strategy ID cannot be empty.")
 
-        if strategy.strategy_id in self.strategies:
-            raise ValueError("Strategy ID already exists.")
+            if strategy.strategy_id in self.strategies:
+                raise ValueError("Strategy ID already exists.")
 
-        if (
-            not isinstance(strategy.layer_id, int)
-            or isinstance(strategy.layer_id, bool)
-            or not 1 <= strategy.layer_id <= 8
-        ):
-            raise ValueError("Layer ID must be between 1 and 8.")
+            if (
+                not isinstance(strategy.layer_id, int)
+                or isinstance(strategy.layer_id, bool)
+                or not 1 <= strategy.layer_id <= 8
+            ):
+                raise ValueError("Layer ID must be between 1 and 8.")
 
-        if strategy.formation not in self.VALID_FORMATIONS:
-            raise ValueError("Invalid formation.")
+            if strategy.formation not in self.VALID_FORMATIONS:
+                raise ValueError("Invalid formation.")
 
-        if (
-            not isinstance(strategy.enforcement_method, str)
-            or not strategy.enforcement_method.strip()
-        ):
-            raise ValueError("Enforcement method cannot be empty.")
+            if (
+                not isinstance(strategy.enforcement_method, str)
+                or not strategy.enforcement_method.strip()
+            ):
+                raise ValueError("Enforcement method cannot be empty.")
 
-        if not isinstance(strategy.parameters, dict):
-            raise ValueError("Strategy parameters must be a dictionary.")
+            if not isinstance(strategy.parameters, dict):
+                raise ValueError("Strategy parameters must be a dictionary.")
 
-        if strategy.status != RotationStatus.INACTIVE:
-            raise ValueError("New strategies must be registered as inactive.")
+            if strategy.status != RotationStatus.INACTIVE:
+                raise ValueError("New strategies must be registered as inactive.")
 
-        self.strategies[strategy.strategy_id] = strategy
+            self.strategies[strategy.strategy_id] = strategy
 
     def get_strategy(self, strategy_id: str):
         """Retrieve a registered defensive strategy."""
 
-        strategy = self.strategies.get(strategy_id)
+        with self._lock:
+            strategy = self.strategies.get(strategy_id)
 
-        if strategy is None:
-            raise ValueError("Strategy not found.")
+            if strategy is None:
+                raise ValueError("Strategy not found.")
 
-        return strategy
+            return strategy
 
     def _validate_policy(self, strategy: DefensiveStrategy) -> None:
         """Reject strategies that do not satisfy their security policy."""
@@ -166,6 +197,30 @@ class CADREngine:
 
         return True
 
+    def _enforce_rotation_rate_limit(self, key: tuple[str, int]) -> None:
+        """Enforce the rolling rotation-attempt limit for one layer."""
+
+        now = monotonic()
+        window_start = now - self.rotation_window_seconds
+
+        attempts = self._rotation_attempts.get(key, [])
+
+        attempts = [
+            timestamp
+            for timestamp in attempts
+            if timestamp > window_start
+        ]
+
+        if len(attempts) >= self.max_rotations_per_window:
+            self._rotation_attempts[key] = attempts
+
+            raise RuntimeError(
+                "Rotation rate limit exceeded for this formation and layer."
+            )
+
+        attempts.append(now)
+        self._rotation_attempts[key] = attempts
+
     def rotate(
         self,
         current_id: str,
@@ -178,28 +233,29 @@ class CADREngine:
             current = self.get_strategy(current_id)
             target = self.get_strategy(target_id)
 
-            # Validate the transition before modifying active state.
+            if not callable(health_check):
+                raise ValueError(
+                    "A callable health check is required for rotation."
+                )
+
             self.validate_transition(current_id, target_id)
 
-            # Enforce policy before beginning the transition.
             self._validate_policy(target)
-
-            if health_check is not None and not callable(health_check):
-                raise ValueError("Health check must be callable.")
 
             key = (current.formation, current.layer_id)
 
+            # Count the attempt immediately before transition begins.
+            self._enforce_rotation_rate_limit(key)
+
             try:
-                # Begin the logical transition.
                 current.status = RotationStatus.INACTIVE
                 target.status = RotationStatus.ACTIVE
                 self.active_strategies[key] = target_id
 
-                if health_check is not None:
-                    if not health_check(target):
-                        raise RuntimeError(
-                            "Target strategy health check failed."
-                        )
+                if not health_check(target):
+                    raise RuntimeError(
+                        "Target strategy health check failed."
+                    )
 
                 self.rotation_history.append(
                     RotationRecord(
@@ -218,7 +274,6 @@ class CADREngine:
                 return target
 
             except Exception as error:
-                # Restore the original logical assignment.
                 current.status = RotationStatus.ACTIVE
                 target.status = RotationStatus.INACTIVE
                 self.active_strategies[key] = current_id
@@ -238,4 +293,3 @@ class CADREngine:
                 )
 
                 raise
-
