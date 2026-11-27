@@ -108,9 +108,9 @@ class ComponentManager:
         # Persist before making the component available in memory.
         if self.event_store is not None:
             persisted = self.event_store.store_component(
-		    component,
-		    allow_update=False,
-		)
+                component,
+                allow_update=False,
+            )
 
             if persisted is not True:
                 raise RuntimeError(
@@ -119,6 +119,53 @@ class ComponentManager:
 
         self.components[component.component_id] = component
 
+    def register_many(
+        self,
+        components: list[SecurityComponent] | tuple[SecurityComponent, ...],
+    ) -> None:
+        """
+        Register multiple components atomically.
+
+        Validates the entire batch before persistence and updates
+        the in-memory registry only after durable persistence succeeds.
+        """
+
+        if not isinstance(components, (list, tuple)) or not components:
+            raise ValueError(
+                "Components must be a non-empty list or tuple."
+            )
+
+        prepared = {}
+
+        for component in components:
+            self._validate_component(component)
+
+            component_id = component.component_id
+
+            if component_id in self.components:
+                raise ValueError(
+                    f"Component already registered: {component_id}"
+                )
+
+            if component_id in prepared:
+                raise ValueError(
+                    f"Duplicate component ID in batch: {component_id}"
+                )
+
+            prepared[component_id] = component
+
+        if self.event_store is not None:
+            persisted = self.event_store.store_components(
+                components,
+                allow_update=False,
+            )
+
+            if persisted is not True:
+                raise RuntimeError(
+                    "Component batch registration could not be persisted."
+                )
+
+        self.components.update(prepared)
 
     def load_persisted_components(self) -> int:
         """
@@ -165,7 +212,6 @@ class ComponentManager:
         self.components.update(restored_components)
 
         return len(restored_components)
-
 
     def get_component(
         self, component_id: str

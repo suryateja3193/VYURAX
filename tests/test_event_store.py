@@ -996,6 +996,98 @@ def test_store_component(event_store):
     assert records[0]["config_verified"] is True
 
 
+def test_store_components_persists_batch_atomically(event_store):
+    active = create_test_component()
+    standby = create_test_standby_component()
+
+    assert event_store.store_components(
+        [active, standby],
+        allow_update=False,
+    ) is True
+
+    records = {
+        record["component_id"]: record
+        for record in event_store.get_components()
+    }
+
+    assert len(records) == 2
+    assert records["primary-firewall"]["role"] == "active"
+    assert records["primary-firewall-standby"]["role"] == "standby"
+    assert records["primary-firewall-standby"]["standby_for"] == (
+        "primary-firewall"
+    )
+
+
+def test_store_components_rejects_duplicate_ids_in_batch(event_store):
+    active = create_test_component()
+    duplicate = create_test_standby_component()
+    duplicate.component_id = active.component_id
+
+    with pytest.raises(ValueError, match="Duplicate component ID"):
+        event_store.store_components([active, duplicate])
+
+    assert event_store.get_components() == []
+
+
+
+def test_store_components_rolls_back_on_database_write_failure(
+    event_store,
+    monkeypatch,
+):
+    import sqlite3
+
+    active = create_test_component()
+    standby = create_test_standby_component()
+
+    original_connect = event_store._connect
+    write_count = 0
+
+    class FailingConnection:
+        def __init__(self, connection):
+            self.connection = connection
+
+        def execute(self, sql, parameters=()):
+            return self.connection.execute(sql, parameters)
+
+        def executemany(self, sql, parameters):
+            nonlocal write_count
+
+            for record in parameters:
+                write_count += 1
+
+                if write_count == 2:
+                    raise sqlite3.OperationalError(
+                        "Simulated failure after first batch insert."
+                    )
+
+                self.connection.execute(sql, record)
+
+        def commit(self):
+            return self.connection.commit()
+
+        def rollback(self):
+            return self.connection.rollback()
+
+        def close(self):
+            return self.connection.close()
+
+    monkeypatch.setattr(
+        event_store,
+        "_connect",
+        lambda: FailingConnection(original_connect()),
+    )
+
+    with pytest.raises(
+        sqlite3.OperationalError,
+        match="Simulated failure after first batch insert",
+    ):
+        event_store.store_components([active, standby])
+
+    assert write_count == 2
+    assert event_store.get_components() == []
+
+
+
 def test_component_persists_after_database_reopen(tmp_path):
     database_path = tmp_path / "component_restart.db"
 

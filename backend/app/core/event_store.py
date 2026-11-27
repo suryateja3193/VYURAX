@@ -1026,6 +1026,186 @@ class EventStore:
                 connection.close()
 
 
+    def store_components(
+        self,
+        components,
+        *,
+        allow_update: bool = False,
+    ) -> bool:
+        """
+        Persist multiple SecurityComponent snapshots atomically.
+
+        All records are committed in one SQLite transaction.
+        Any validation or database failure rolls back the entire batch.
+        """
+
+        if not isinstance(components, (list, tuple)) or not components:
+            raise ValueError(
+                "Components must be a non-empty list or tuple."
+            )
+
+        if not isinstance(allow_update, bool):
+            raise ValueError("allow_update must be a boolean.")
+
+        prepared = []
+        component_ids = set()
+
+        for component in components:
+            if not isinstance(component, SecurityComponent):
+                raise TypeError(
+                    "Expected SecurityComponent instances."
+                )
+
+            component_id = component.component_id
+            layer_id = component.layer_id
+            formation = self._component_value(component.formation)
+            function = component.function
+            role = self._component_value(component.role)
+            status = self._component_value(component.status)
+            standby_for = component.standby_for
+            config_verified = component.config_verified
+
+            if (
+                not isinstance(component_id, str)
+                or not component_id.strip()
+                or component_id != component_id.strip()
+            ):
+                raise ValueError("Invalid component ID.")
+
+            if component_id in component_ids:
+                raise ValueError(
+                    f"Duplicate component ID in batch: {component_id}"
+                )
+
+            component_ids.add(component_id)
+
+            if (
+                isinstance(layer_id, bool)
+                or not isinstance(layer_id, int)
+                or not 1 <= layer_id <= 8
+            ):
+                raise ValueError("Layer ID must be between 1 and 8.")
+
+            if formation not in ("primary", "secondary"):
+                raise ValueError("Invalid component formation.")
+
+            if not isinstance(function, str) or not function.strip():
+                raise ValueError("Component function cannot be empty.")
+
+            if role not in ("active", "standby"):
+                raise ValueError("Invalid component role.")
+
+            if status not in (
+                "healthy",
+                "degraded",
+                "unavailable",
+                "suspected_compromise",
+                "compromised",
+                "fenced",
+            ):
+                raise ValueError("Invalid component status.")
+
+            if role == "active" and standby_for is not None:
+                raise ValueError(
+                    "Active components cannot have standby_for."
+                )
+
+            if role == "standby":
+                if (
+                    not isinstance(standby_for, str)
+                    or not standby_for.strip()
+                ):
+                    raise ValueError(
+                        "Standby components require standby_for."
+                    )
+
+            if not isinstance(config_verified, bool):
+                raise ValueError(
+                    "config_verified must be a boolean."
+                )
+
+            prepared.append((
+                component_id,
+                layer_id,
+                formation,
+                function,
+                role,
+                status,
+                standby_for,
+                int(config_verified),
+            ))
+
+        updated_at = datetime.now(timezone.utc).isoformat()
+
+        conflict_clause = (
+            """
+            ON CONFLICT(component_id) DO UPDATE SET
+                layer_id = excluded.layer_id,
+                formation = excluded.formation,
+                function = excluded.function,
+                role = excluded.role,
+                status = excluded.status,
+                standby_for = excluded.standby_for,
+                config_verified = excluded.config_verified,
+                updated_at = excluded.updated_at
+            """
+            if allow_update
+            else ""
+        )
+
+        with self._lock:
+            connection = self._connect()
+
+            try:
+                connection.execute("BEGIN IMMEDIATE")
+
+                connection.executemany(
+                    f"""
+                    INSERT INTO security_components (
+                        component_id,
+                        layer_id,
+                        formation,
+                        function,
+                        role,
+                        status,
+                        standby_for,
+                        config_verified,
+                        updated_at
+                    )
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    {conflict_clause}
+                    """,
+                    [
+                        (*record, updated_at)
+                        for record in prepared
+                    ],
+                )
+
+                connection.commit()
+                return True
+
+            except sqlite3.IntegrityError as exc:
+                connection.rollback()
+
+                if (
+                    not allow_update
+                    and "UNIQUE constraint failed: "
+                    "security_components.component_id" in str(exc)
+                ):
+                    raise ValueError(
+                        "A component in the batch is already registered."
+                    ) from exc
+
+                raise
+
+            except Exception:
+                connection.rollback()
+                raise
+
+            finally:
+                connection.close()
+
+
     def get_components(self, component_id: str | None = None) -> list[dict]:
         """
         Retrieve persisted component snapshots.

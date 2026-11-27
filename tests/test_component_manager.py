@@ -402,3 +402,82 @@ def test_load_persisted_components_requires_event_store():
     with pytest.raises(RuntimeError, match="EventStore is required"):
         manager.load_persisted_components()
 
+
+def test_register_many_adds_all_components(manager):
+    active = create_component(
+        "L1-PRIMARY-FW-01",
+        1,
+        Formation.PRIMARY,
+        "external_firewall",
+        ComponentRole.ACTIVE,
+        config_verified=True,
+    )
+
+    standby = create_component(
+        "L1-PRIMARY-FW-02",
+        1,
+        Formation.PRIMARY,
+        "external_firewall",
+        ComponentRole.STANDBY,
+        standby_for="L1-PRIMARY-FW-01",
+        config_verified=True,
+    )
+
+    manager.register_many([active, standby])
+
+    assert len(manager.components) == 2
+    assert manager.get_component(active.component_id) == active
+    assert manager.get_component(standby.component_id) == standby
+
+
+def test_register_many_rejects_duplicate_ids_without_partial_registration(
+    manager,
+):
+    active = create_component(
+        "L1-PRIMARY-FW-01",
+        1,
+        Formation.PRIMARY,
+        "external_firewall",
+        ComponentRole.ACTIVE,
+    )
+
+    duplicate = create_component(
+        "L1-PRIMARY-FW-01",
+        1,
+        Formation.PRIMARY,
+        "external_firewall",
+        ComponentRole.ACTIVE,
+    )
+
+    with pytest.raises(ValueError, match="Duplicate component ID"):
+        manager.register_many([active, duplicate])
+
+    assert manager.components == {}
+
+
+def test_register_many_does_not_update_memory_when_persistence_fails(
+    tmp_path,
+    monkeypatch,
+):
+    event_store = EventStore(tmp_path / "batch_registration.db")
+    manager = ComponentManager(event_store=event_store)
+
+    active = create_component(
+        "L1-PRIMARY-FW-01",
+        1,
+        Formation.PRIMARY,
+        "external_firewall",
+        ComponentRole.ACTIVE,
+    )
+
+    def fail_batch(*args, **kwargs):
+        raise RuntimeError("Simulated persistence failure.")
+
+    monkeypatch.setattr(event_store, "store_components", fail_batch)
+
+    with pytest.raises(RuntimeError, match="Simulated persistence failure"):
+        manager.register_many([active])
+
+    assert manager.components == {}
+    assert event_store.get_components() == []
+
