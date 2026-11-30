@@ -1,4 +1,3 @@
-
 import pytest
 
 from fastapi import FastAPI
@@ -17,6 +16,20 @@ from tests.test_monitoring_service import (
 )
 
 
+TEST_API_KEY = "test-vyurax-monitoring-key"
+
+MONITORING_ENDPOINTS = [
+    "/api/v1/monitoring/health",
+    "/api/v1/monitoring/overview",
+    "/api/v1/monitoring/components",
+    "/api/v1/monitoring/formations",
+    "/api/v1/monitoring/aslfr",
+    "/api/v1/monitoring/cadr",
+    "/api/v1/monitoring/events",
+    "/api/v1/monitoring/audit",
+]
+
+
 @pytest.fixture
 def monitoring_service():
     return MonitoringService(
@@ -31,12 +44,18 @@ def monitoring_service():
 
 @pytest.fixture
 def configured_app(monitoring_service):
-    return create_app(monitoring_service)
+    return create_app(
+        monitoring_service=monitoring_service,
+        monitoring_api_key=TEST_API_KEY,
+    )
 
 
 @pytest.fixture
 def configured_client(configured_app):
-    return TestClient(configured_app)
+    return TestClient(
+        configured_app,
+        headers={"X-API-Key": TEST_API_KEY},
+    )
 
 
 def test_application_is_fastapi_instance():
@@ -63,23 +82,11 @@ def test_unconfigured_application_returns_503():
 
     assert response.status_code == 503
     assert response.json()["detail"] == (
-        "Monitoring service is not configured."
+        "Monitoring API authentication is not configured."
     )
 
 
-@pytest.mark.parametrize(
-    "endpoint",
-    [
-        "/api/v1/monitoring/health",
-        "/api/v1/monitoring/overview",
-        "/api/v1/monitoring/components",
-        "/api/v1/monitoring/formations",
-        "/api/v1/monitoring/aslfr",
-        "/api/v1/monitoring/cadr",
-        "/api/v1/monitoring/events",
-        "/api/v1/monitoring/audit",
-    ],
-)
+@pytest.mark.parametrize("endpoint", MONITORING_ENDPOINTS)
 def test_configured_monitoring_endpoints(
     configured_client,
     endpoint,
@@ -107,7 +114,56 @@ def test_application_rejects_invalid_monitoring_service():
         create_app(object())
 
 
-def test_application_factory_does_not_create_runtime_engines():
+def test_application_rejects_empty_monitoring_api_key():
+    with pytest.raises(
+        ValueError,
+        match="monitoring_api_key must be a non-empty string",
+    ):
+        create_app(monitoring_api_key="")
+
+
+def test_application_factory_does_not_create_runtime_engines(monkeypatch):
+    monkeypatch.delenv("VYURAX_MONITORING_API_KEY", raising=False)
+
     application = create_app()
 
     assert application.state.monitoring_service is None
+    assert application.state.monitoring_api_key is None
+
+
+def test_environment_api_key_configuration(monkeypatch, monitoring_service):
+    monkeypatch.setenv("VYURAX_MONITORING_API_KEY", TEST_API_KEY)
+
+    application = create_app(monitoring_service=monitoring_service)
+    client = TestClient(
+        application,
+        headers={"X-API-Key": TEST_API_KEY},
+    )
+
+    response = client.get("/api/v1/monitoring/health")
+
+    assert response.status_code == 200
+
+
+def test_explicit_api_key_overrides_environment(
+    monkeypatch,
+    monitoring_service,
+):
+    monkeypatch.setenv(
+        "VYURAX_MONITORING_API_KEY",
+        "environment-key",
+    )
+
+    application = create_app(
+        monitoring_service=monitoring_service,
+        monitoring_api_key=TEST_API_KEY,
+    )
+
+    client = TestClient(
+        application,
+        headers={"X-API-Key": TEST_API_KEY},
+    )
+
+    response = client.get("/api/v1/monitoring/health")
+
+    assert response.status_code == 200

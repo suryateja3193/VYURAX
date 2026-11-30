@@ -1,4 +1,3 @@
-
 import pytest
 
 from fastapi import FastAPI
@@ -17,11 +16,26 @@ from tests.test_monitoring_service import (
 )
 
 
+TEST_API_KEY = "test-vyurax-monitoring-key"
+
+MONITORING_ENDPOINTS = [
+    "/api/v1/monitoring/health",
+    "/api/v1/monitoring/overview",
+    "/api/v1/monitoring/components",
+    "/api/v1/monitoring/formations",
+    "/api/v1/monitoring/aslfr",
+    "/api/v1/monitoring/cadr",
+    "/api/v1/monitoring/events",
+    "/api/v1/monitoring/audit",
+]
+
+
 @pytest.fixture
 def api_app():
     app = FastAPI()
     app.include_router(router)
 
+    app.state.monitoring_api_key = TEST_API_KEY
     app.state.monitoring_service = MonitoringService(
         component_manager=FakeComponentManager(),
         aslfr_engine=FakeASLFREngine(),
@@ -36,30 +50,45 @@ def api_app():
 
 @pytest.fixture
 def client(api_app):
-    return TestClient(api_app)
+    return TestClient(
+        api_app,
+        headers={"X-API-Key": TEST_API_KEY},
+    )
 
 
-@pytest.mark.parametrize(
-    "endpoint",
-    [
-        "/api/v1/monitoring/health",
-        "/api/v1/monitoring/overview",
-        "/api/v1/monitoring/components",
-        "/api/v1/monitoring/formations",
-        "/api/v1/monitoring/aslfr",
-        "/api/v1/monitoring/cadr",
-        "/api/v1/monitoring/events",
-        "/api/v1/monitoring/audit",
-    ],
-)
-def test_monitoring_get_endpoints_return_success(
-    client,
-    endpoint,
-):
+@pytest.mark.parametrize("endpoint", MONITORING_ENDPOINTS)
+def test_monitoring_get_endpoints_return_success(client, endpoint):
     response = client.get(endpoint)
 
     assert response.status_code == 200
     assert isinstance(response.json(), dict)
+
+
+@pytest.mark.parametrize("endpoint", MONITORING_ENDPOINTS)
+def test_monitoring_endpoints_reject_missing_api_key(api_app, endpoint):
+    unauthenticated_client = TestClient(api_app)
+
+    response = unauthenticated_client.get(endpoint)
+
+    assert response.status_code == 401
+    assert response.json()["detail"] == (
+        "Invalid or missing monitoring API key."
+    )
+
+
+@pytest.mark.parametrize("endpoint", MONITORING_ENDPOINTS)
+def test_monitoring_endpoints_reject_invalid_api_key(api_app, endpoint):
+    invalid_client = TestClient(
+        api_app,
+        headers={"X-API-Key": "incorrect-test-key"},
+    )
+
+    response = invalid_client.get(endpoint)
+
+    assert response.status_code == 401
+    assert response.json()["detail"] == (
+        "Invalid or missing monitoring API key."
+    )
 
 
 def test_monitoring_health_endpoint(client):
@@ -123,14 +152,34 @@ def test_monitoring_audit_endpoint(client):
 def test_monitoring_service_unconfigured_returns_503():
     app = FastAPI()
     app.include_router(router)
+    app.state.monitoring_api_key = TEST_API_KEY
 
-    client = TestClient(app)
+    client = TestClient(
+        app,
+        headers={"X-API-Key": TEST_API_KEY},
+    )
 
     response = client.get("/api/v1/monitoring/health")
 
     assert response.status_code == 503
     assert response.json()["detail"] == (
         "Monitoring service is not configured."
+    )
+
+
+def test_monitoring_authentication_unconfigured_returns_503(api_app):
+    api_app.state.monitoring_api_key = None
+
+    client = TestClient(
+        api_app,
+        headers={"X-API-Key": TEST_API_KEY},
+    )
+
+    response = client.get("/api/v1/monitoring/health")
+
+    assert response.status_code == 503
+    assert response.json()["detail"] == (
+        "Monitoring API authentication is not configured."
     )
 
 
@@ -141,3 +190,28 @@ def test_monitoring_api_rejects_write_methods(client):
         response = getattr(client, method)(f"{base}/health")
 
         assert response.status_code == 405
+
+def test_monitoring_health_api_reports_degraded_source(
+    client,
+    api_app,
+):
+    service = api_app.state.monitoring_service
+
+    def fail_cadr():
+        raise RuntimeError("Injected CADR API failure")
+
+    service._collect_cadr = fail_cadr
+
+    response = client.get("/api/v1/monitoring/health")
+
+    assert response.status_code == 200
+
+    result = response.json()
+
+    assert result["status"] == "degraded"
+    assert result["available_sources"] == 5
+    assert result["total_sources"] == 6
+    assert result["sources"]["cadr"]["available"] is False
+    assert "Injected CADR API failure" in (
+        result["sources"]["cadr"]["error"]
+    )

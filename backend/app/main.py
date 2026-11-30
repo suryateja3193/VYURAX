@@ -1,6 +1,6 @@
-
 """VYURAX FastAPI application factory."""
 
+import os
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException
@@ -16,11 +16,15 @@ DASHBOARD_FILE = PROJECT_ROOT / "frontend" / "index.html"
 
 def create_app(
     monitoring_service: MonitoringService | None = None,
+    monitoring_api_key: str | None = None,
 ) -> FastAPI:
     """
     Create the VYURAX HTTP application.
 
     Runtime dependencies must be constructed and supplied explicitly.
+    The monitoring API key may be supplied directly or through the
+    VYURAX_MONITORING_API_KEY environment variable.
+
     This factory does not create security engines, databases, or components.
     """
 
@@ -32,6 +36,20 @@ def create_app(
             "monitoring_service must be a MonitoringService instance."
         )
 
+    if monitoring_api_key is not None and (
+        not isinstance(monitoring_api_key, str)
+        or not monitoring_api_key
+    ):
+        raise ValueError(
+            "monitoring_api_key must be a non-empty string when supplied."
+        )
+
+    configured_api_key = (
+        monitoring_api_key
+        if monitoring_api_key is not None
+        else os.environ.get("VYURAX_MONITORING_API_KEY") or None
+    )
+
     application = FastAPI(
         title="VYURAX Monitoring API",
         description=(
@@ -42,6 +60,7 @@ def create_app(
     )
 
     application.state.monitoring_service = monitoring_service
+    application.state.monitoring_api_key = configured_api_key
 
     application.include_router(monitoring_router)
 
@@ -66,6 +85,6 @@ def create_app(
 # Allows the application to be started with:
 # uvicorn backend.app.main:app
 #
-# Monitoring endpoints return HTTP 503 until a real MonitoringService
-# is explicitly supplied through create_app().
+# Monitoring endpoints return HTTP 503 until both a real MonitoringService
+# and VYURAX_MONITORING_API_KEY are explicitly configured.
 app = create_app()

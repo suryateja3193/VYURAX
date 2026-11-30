@@ -72,6 +72,22 @@
             cursor: wait;
         }
 
+        .auth-controls {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 10px;
+            align-items: center;
+        }
+
+        .auth-controls input {
+            min-width: 240px;
+            padding: 10px;
+            border: 1px solid var(--border);
+            border-radius: 7px;
+            background: var(--panel-light);
+            color: var(--text);
+        }
+
         main {
             max-width: 1500px;
             margin: auto;
@@ -268,6 +284,30 @@
 </header>
 
 <main>
+    <section class="panel">
+        <h2>Monitoring API Authentication</h2>
+        <p class="muted">
+            Enter the monitoring API key supplied by the administrator.
+            The key remains in browser memory only and is not stored.
+        </p>
+        <div class="auth-controls">
+            <input
+                id="apiKeyInput"
+                type="password"
+                autocomplete="off"
+                spellcheck="false"
+                placeholder="Monitoring API key"
+                aria-label="Monitoring API key"
+            >
+            <button id="connectButton" type="button">
+                Connect
+            </button>
+        </div>
+        <div id="authStatus" class="muted" role="status">
+            Authentication required.
+        </div>
+    </section>
+
     <div class="status-line">
         <span>System status:</span>
         <span id="systemStatus" class="badge unavailable">Loading</span>
@@ -383,6 +423,8 @@
 const API = "/api/v1/monitoring";
 const REFRESH_INTERVAL = 15000;
 
+let monitoringApiKey = "";
+
 const LAYERS = [
     "External Perimeter Defense",
     "Network Segmentation and Traffic Control",
@@ -421,12 +463,26 @@ function setUnavailable(id, message) {
 async function fetchSection(name) {
     const response = await fetch(`${API}/${name}`, {
         method: "GET",
-        headers: { "Accept": "application/json" },
+        headers: {
+            "Accept": "application/json",
+            "X-API-Key": monitoringApiKey
+        },
         cache: "no-store"
     });
 
     if (!response.ok) {
-        throw new Error(`${name}: HTTP ${response.status}`);
+        let detail = "";
+
+        try {
+            const body = await response.json();
+            detail = typeof body.detail === "string" ? body.detail : "";
+        } catch {
+            detail = "";
+        }
+
+        throw new Error(
+            `${name}: HTTP ${response.status}${detail ? `: ${detail}` : ""}`
+        );
     }
 
     return response.json();
@@ -683,6 +739,12 @@ function renderAudit(result) {
 }
 
 async function refreshDashboard() {
+    if (!monitoringApiKey) {
+        $("authStatus").textContent =
+            "Authentication required. Enter your API key and connect.";
+        return;
+    }
+
     const button = $("refreshButton");
     button.disabled = true;
     button.textContent = "Refreshing...";
@@ -702,6 +764,81 @@ async function refreshDashboard() {
     const results = await Promise.allSettled(
         sections.map(([name]) => fetchSection(name))
     );
+
+    const unauthorized = results.some(
+        result =>
+            result.status === "rejected" &&
+            String(result.reason?.message || "").includes("HTTP 401")
+    );
+
+    if (unauthorized) {
+        monitoringApiKey = "";
+        $("apiKeyInput").value = "";
+        $("authStatus").textContent =
+            "Authentication failed or expired. Enter a valid API key.";
+        $("globalError").hidden = false;
+        $("globalError").textContent =
+            "Monitoring API rejected the credentials. Dashboard data was not refreshed.";
+
+        $("systemStatus").textContent = "unauthorized";
+        $("systemStatus").className = "badge unavailable";
+
+        button.disabled = false;
+        button.textContent = "Refresh Monitoring";
+        return;
+    }
+
+    const authenticationUnavailable = results.some(
+        result =>
+            result.status === "rejected" &&
+            String(result.reason?.message || "").includes(
+                "Monitoring API authentication is not configured."
+            )
+    );
+
+    if (authenticationUnavailable) {
+        $("authStatus").textContent =
+            "Monitoring API authentication is not configured on the server.";
+        $("globalError").hidden = false;
+        $("globalError").textContent =
+            "Contact the administrator to configure monitoring API authentication.";
+
+        $("systemStatus").textContent = "authentication unavailable";
+        $("systemStatus").className = "badge unavailable";
+
+        button.disabled = false;
+        button.textContent = "Refresh Monitoring";
+        return;
+    }
+
+    const authenticationVerified = results.some(
+        result =>
+            result.status === "fulfilled" ||
+            (
+                result.status === "rejected" &&
+                /HTTP \d{3}/.test(
+                    String(result.reason?.message || "")
+                )
+            )
+    );
+
+    if (!authenticationVerified) {
+        $("authStatus").textContent =
+            "Unable to verify API key. Monitoring server could not be reached.";
+        $("globalError").hidden = false;
+        $("globalError").textContent =
+            "Check the monitoring server and network connection, then retry.";
+
+        $("systemStatus").textContent = "connection unavailable";
+        $("systemStatus").className = "badge unavailable";
+
+        button.disabled = false;
+        button.textContent = "Refresh Monitoring";
+        return;
+    }
+
+    $("authStatus").textContent =
+        "API key accepted. Monitoring connection active.";
 
     const failures = [];
 
@@ -772,9 +909,32 @@ async function refreshDashboard() {
     button.textContent = "Refresh Monitoring";
 }
 
+$("connectButton").addEventListener("click", () => {
+    const enteredKey = $("apiKeyInput").value;
+
+    if (!enteredKey) {
+        $("authStatus").textContent =
+            "Enter an API key before connecting.";
+        return;
+    }
+
+    monitoringApiKey = enteredKey;
+    $("apiKeyInput").value = "";
+    $("authStatus").textContent =
+        "Credentials supplied. Checking monitoring API...";
+    $("globalError").hidden = true;
+
+    refreshDashboard();
+});
+
+$("apiKeyInput").addEventListener("keydown", event => {
+    if (event.key === "Enter") {
+        $("connectButton").click();
+    }
+});
+
 $("refreshButton").addEventListener("click", refreshDashboard);
 
-refreshDashboard();
 setInterval(refreshDashboard, REFRESH_INTERVAL);
 </script>
 </body>

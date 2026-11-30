@@ -289,3 +289,79 @@ def test_monitoring_does_not_trigger_security_operations(
 
     # The fake operational methods deliberately raise if invoked.
     assert True
+
+
+@pytest.mark.parametrize(
+    ("collector", "source"),
+    [
+        ("_collect_live_components", "components"),
+        ("_collect_formations", "formations"),
+        ("_collect_cadr", "cadr"),
+        ("_collect_recovery_records", "aslfr"),
+        ("_collect_outbox_status", "events"),
+        ("_collect_firewall_audit", "firewall_audit"),
+    ],
+)
+def test_health_isolates_individual_source_failures(
+    monitoring_dependencies,
+    monkeypatch,
+    collector,
+    source,
+):
+    service = MonitoringService(
+        **monitoring_dependencies,
+        firewall_audit_store=FakeFirewallAuditStore(),
+    )
+
+    def fail_collection():
+        raise RuntimeError(f"Injected {source} failure")
+
+    monkeypatch.setattr(service, collector, fail_collection)
+
+    result = service.get_health()
+
+    failed_source = result["sources"][source]
+
+    assert failed_source["available"] is False
+    assert failed_source["data"] is None
+    assert f"Injected {source} failure" in failed_source["error"]
+
+    for name, source_result in result["sources"].items():
+        if name != source:
+            assert source_result["available"] is True
+
+    assert result["status"] == "degraded"
+    assert result["available_sources"] == 5
+    assert result["total_sources"] == 6
+
+
+def test_overview_preserves_other_sections_when_one_source_fails(
+    monitoring_dependencies,
+    monkeypatch,
+):
+    service = MonitoringService(
+        **monitoring_dependencies,
+        firewall_audit_store=FakeFirewallAuditStore(),
+    )
+
+    def fail_formations():
+        raise RuntimeError("Injected formation collection failure")
+
+    monkeypatch.setattr(
+        service,
+        "_collect_formations",
+        fail_formations,
+    )
+
+    result = service.get_overview()
+
+    assert result["formations"]["available"] is False
+    assert "Injected formation collection failure" in (
+        result["formations"]["error"]
+    )
+
+    assert result["components"]["live"]["available"] is True
+    assert result["aslfr"]["available"] is True
+    assert result["cadr"]["available"] is True
+    assert result["events"]["available"] is True
+    assert result["firewall_audit"]["available"] is True

@@ -1,14 +1,45 @@
-
 """Read-only FastAPI endpoints for VYURAX monitoring."""
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+import secrets
+
+from fastapi import APIRouter, Depends, Header, HTTPException, Request
 
 from backend.app.core.monitoring_service import MonitoringService
+
+
+def require_monitoring_api_key(
+    request: Request,
+    x_api_key: str | None = Header(default=None, alias="X-API-Key"),
+) -> None:
+    """Require a configured API key before allowing monitoring access."""
+
+    configured_key = getattr(
+        request.app.state,
+        "monitoring_api_key",
+        None,
+    )
+
+    if not isinstance(configured_key, str) or not configured_key:
+        raise HTTPException(
+            status_code=503,
+            detail="Monitoring API authentication is not configured.",
+        )
+
+    if not isinstance(x_api_key, str) or not secrets.compare_digest(
+        x_api_key.encode("utf-8"),
+        configured_key.encode("utf-8"),
+    ):
+        raise HTTPException(
+            status_code=401,
+            detail="Invalid or missing monitoring API key.",
+            headers={"WWW-Authenticate": "ApiKey"},
+        )
 
 
 router = APIRouter(
     prefix="/api/v1/monitoring",
     tags=["Monitoring"],
+    dependencies=[Depends(require_monitoring_api_key)],
 )
 
 
