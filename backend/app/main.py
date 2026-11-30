@@ -17,6 +17,7 @@ DASHBOARD_FILE = PROJECT_ROOT / "frontend" / "index.html"
 def create_app(
     monitoring_service: MonitoringService | None = None,
     monitoring_api_key: str | None = None,
+    lifespan=None,
 ) -> FastAPI:
     """
     Create the VYURAX HTTP application.
@@ -57,6 +58,7 @@ def create_app(
             "adaptive cybersecurity architecture."
         ),
         version="0.1.0",
+        lifespan=lifespan,
     )
 
     application.state.monitoring_service = monitoring_service

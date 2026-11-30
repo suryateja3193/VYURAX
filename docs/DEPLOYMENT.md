@@ -1,0 +1,209 @@
+# VYURAX Prototype Deployment and Setup
+
+## 1. Deployment Classification
+
+VYURAX Prototype v0.1 is intended for local development, controlled
+testing, and research demonstrations. This guide does not establish
+production deployment readiness.
+
+The repository includes an explicit FastAPI runtime bootstrap for
+local monitoring. It is not a production-hardened deployment system.
+
+The repository does not currently provide:
+- Dockerfile or Compose deployment.
+- Automated service installation.
+- TLS certificate management.
+- Production process supervision.
+- A production database migration workflow.
+- Production-grade secret management and rotation.
+
+## 2. Prerequisites
+
+Recorded development versions:
+
+| Dependency | Version |
+|---|---:|
+| Python | 3.14.7 |
+| FastAPI | 0.165.0 |
+| Uvicorn | 0.54.0 |
+| pytest | 9.2.0 |
+
+Suricata is optional and is needed only for Layer 1 EVE telemetry
+integration testing.
+
+## 3. Repository Location
+
+The development repository is `/home/kali/VYURAX`.
+
+```bash
+cd /home/kali/VYURAX
+```
+
+## 4. Virtual Environment
+
+The existing development environment is named `venv`.
+
+For a new terminal session, activate it with:
+```bash
+source venv/bin/activate
+```
+
+Do not create another environment unnecessarily if the existing
+environment is available.
+
+## 5. Dependencies
+
+Install the pinned dependencies:
+
+```bash
+python -m pip install -r requirements.txt
+```
+Verify the installed versions:
+
+```bash
+python --version
+python -m pip show fastapi uvicorn pytest
+```
+
+## 6. Runtime Configuration
+
+The runtime factory requires three configuration values:
+
+| Environment variable | Purpose |
+|---|---|
+| `VYURAX_EVENT_STORE_PATH` | Absolute path to persistent SQLite storage |
+| `VYURAX_EVENT_SHARED_SECRET` | Hexadecimal event-exchange secret of at least 32 bytes |
+| `VYURAX_MONITORING_API_KEY` | Monitoring API authentication key |
+
+Use a persistent database path. The runtime rejects relative paths
+and SQLite in-memory storage.
+
+For local development, create a private configuration directory:
+
+```bash
+mkdir -p "$HOME/.config/vyurax"
+chmod 700 "$HOME/.config/vyurax"
+```
+
+Generate secrets only if they do not already exist. Preserve existing
+secrets across restarts:
+
+```bash
+umask 077
+test -s "$HOME/.config/vyurax/event-shared-secret" || python -c 'import secrets; print(secrets.token_hex(32))' > "$HOME/.config/vyurax/event-shared-secret"
+test -s "$HOME/.config/vyurax/monitoring-api-key" || python -c 'import secrets; print(secrets.token_hex(32))' > "$HOME/.config/vyurax/monitoring-api-key"
+chmod 600 "$HOME/.config/vyurax/event-shared-secret" "$HOME/.config/vyurax/monitoring-api-key"
+```
+
+Configure the runtime environment:
+
+```bash
+export VYURAX_EVENT_STORE_PATH="$PWD/data/vyurax-runtime.sqlite3"
+export VYURAX_EVENT_SHARED_SECRET="$(cat "$HOME/.config/vyurax/event-shared-secret")"
+export VYURAX_MONITORING_API_KEY="$(cat "$HOME/.config/vyurax/monitoring-api-key")"
+```
+
+Keep the database and secret files outside version control.
+Do not print or commit secret values.
+
+The SQLite database contains persistent component and operational
+state. Preserve it across application restarts.
+
+## 7. Starting the Runtime
+
+From the repository root, with the virtual environment active and
+all three environment variables configured:
+
+```bash
+python -m uvicorn backend.app.runtime:create_runtime_app --factory --host 127.0.0.1 --port 8000
+```
+
+The runtime factory constructs the shared EventStore, deployment
+components, event managers, ASLFR engine, CADR engine, integration
+engine, and MonitoringService during application startup.
+
+Open the dashboard:
+
+`http://127.0.0.1:8000/`
+
+The monitoring API requires the X-API-Key header. The dashboard
+prompts for the API key and keeps it in memory; refreshing the page
+requires entering it again.
+
+The default `backend.app.main:app` remains available for application
+development, but it does not automatically construct the runtime
+dependencies. Use the runtime factory command above for the integrated
+monitoring application.
+
+Stop the server with `Ctrl+C`.
+
+## 8. Runtime Behavior and Limitations
+
+The runtime bootstrap initializes monitoring dependencies. It does
+not automatically execute:
+- ASLFR failover.
+- CADR defensive rotation.
+- Event propagation.
+- Firewall policy application.
+- Host firewall modifications.
+
+The deployment components represent the prototype's simulated
+architecture. Their healthy status does not establish that equivalent
+host-level security controls are deployed or enforced.
+
+Monitoring snapshots are best-effort and are not guaranteed to be
+atomic across all data sources.
+
+The runtime uses an empty policy-validator configuration by default;
+adaptive rotation strategies are not configured by this bootstrap.
+
+## 9. Running Tests
+
+Run the complete test suite without inheriting a locally configured
+monitoring API key:
+
+```bash
+env -u VYURAX_MONITORING_API_KEY python -m pytest -q
+```
+
+Run Python compilation checks:
+
+```bash
+python -m compileall -q backend tests scripts
+```
+
+Run runtime-specific tests:
+
+```bash
+python -m pytest tests/test_runtime.py -v
+```
+
+## 10. Layer 1 Integration
+
+The Suricata adapter passively consumes EVE telemetry. It does not
+configure or modify the host firewall.
+
+The firewall policy engine is dry-run only. It does not apply host
+firewall rules or execute firewall commands.
+
+Use an isolated test environment when validating Suricata telemetry.
+Do not connect the prototype to production traffic without a separate
+security review.
+
+## 11. Production Readiness Limitations
+
+VYURAX Prototype v0.1 must not be deployed in production.
+
+The following work remains necessary before any production-readiness
+assessment:
+
+- Production-grade secret management and rotation.
+- TLS and certificate lifecycle management.
+- Process supervision and service hardening.
+- Database backup, recovery, and migration procedures.
+- Multi-process and distributed deployment validation.
+- Independent security assessment and operational review.
+- Validation of actual host-level enforcement integrations.
+
+VYURAX Prototype v0.1 is a controlled research and development
+prototype, not a production-ready security platform.
