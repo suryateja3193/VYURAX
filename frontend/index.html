@@ -1,0 +1,781 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="theme-color" content="#101827">
+    <title>VYURAX | Security Monitoring</title>
+
+    <style>
+        :root {
+            color-scheme: dark;
+            --bg: #0b1120;
+            --panel: #131e30;
+            --panel-light: #1a2940;
+            --border: #263750;
+            --text: #e7edf7;
+            --muted: #91a2ba;
+            --green: #35c98a;
+            --yellow: #f0bd4f;
+            --red: #ef6a75;
+            --blue: #68a9ff;
+        }
+
+        * {
+            box-sizing: border-box;
+        }
+
+        body {
+            margin: 0;
+            background: var(--bg);
+            color: var(--text);
+            font-family: Arial, sans-serif;
+            line-height: 1.5;
+        }
+
+        header {
+            padding: 22px 5%;
+            background: #101a2b;
+            border-bottom: 1px solid var(--border);
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            flex-wrap: wrap;
+            gap: 16px;
+        }
+
+        h1 {
+            margin: 0;
+            font-size: 25px;
+            letter-spacing: 2px;
+        }
+
+        .subtitle {
+            color: var(--muted);
+            font-size: 12px;
+            letter-spacing: 1px;
+        }
+
+        button {
+            background: #245ca1;
+            color: white;
+            border: 1px solid #3679c6;
+            padding: 10px 18px;
+            border-radius: 7px;
+            cursor: pointer;
+            font-weight: bold;
+        }
+
+        button:disabled {
+            opacity: 0.6;
+            cursor: wait;
+        }
+
+        main {
+            max-width: 1500px;
+            margin: auto;
+            padding: 25px 5%;
+        }
+
+        .status-line {
+            display: flex;
+            align-items: center;
+            flex-wrap: wrap;
+            gap: 12px;
+            margin-bottom: 22px;
+            color: var(--muted);
+            font-size: 13px;
+        }
+
+        .badge {
+            display: inline-block;
+            padding: 4px 9px;
+            border-radius: 5px;
+            font-size: 11px;
+            font-weight: bold;
+            text-transform: uppercase;
+            background: #34445d;
+            color: white;
+        }
+
+        .healthy {
+            background: #124d3a;
+            color: #70e4b3;
+        }
+
+        .degraded {
+            background: #59441b;
+            color: #ffda82;
+        }
+
+        .unavailable,
+        .error {
+            background: #582b36;
+            color: #ff9da7;
+        }
+
+        .grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+            gap: 16px;
+            margin-bottom: 24px;
+        }
+
+        .panel {
+            background: var(--panel);
+            border: 1px solid var(--border);
+            border-radius: 10px;
+            padding: 19px;
+            min-width: 0;
+            margin-bottom: 20px;
+        }
+
+        .metric-label {
+            color: var(--muted);
+            font-size: 12px;
+            text-transform: uppercase;
+            letter-spacing: 1px;
+        }
+
+        .metric-value {
+            font-size: 30px;
+            font-weight: bold;
+            margin-top: 8px;
+        }
+
+        h2 {
+            margin: 0 0 16px;
+            font-size: 17px;
+        }
+
+        h3 {
+            font-size: 14px;
+            margin: 16px 0 8px;
+            color: var(--blue);
+        }
+
+        .formation-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+            gap: 16px;
+        }
+
+        .formation-card {
+            background: var(--panel-light);
+            padding: 15px;
+            border-radius: 8px;
+        }
+
+        .layer-row,
+        .data-row {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            gap: 10px;
+            padding: 9px 0;
+            border-bottom: 1px solid var(--border);
+            font-size: 13px;
+        }
+
+        .layer-row:last-child,
+        .data-row:last-child {
+            border-bottom: none;
+        }
+
+        .muted {
+            color: var(--muted);
+        }
+
+        .notice {
+            padding: 12px;
+            border-radius: 7px;
+            background: #342a1a;
+            color: #ffda82;
+            margin-bottom: 18px;
+            font-size: 13px;
+        }
+
+        .error-notice {
+            background: #48242e;
+            color: #ffabb3;
+        }
+
+        .table-wrap {
+            overflow-x: auto;
+        }
+
+        table {
+            border-collapse: collapse;
+            width: 100%;
+            font-size: 12px;
+            min-width: 600px;
+        }
+
+        th,
+        td {
+            text-align: left;
+            padding: 11px;
+            border-bottom: 1px solid var(--border);
+            vertical-align: top;
+        }
+
+        th {
+            color: var(--muted);
+            font-weight: normal;
+        }
+
+        pre {
+            white-space: pre-wrap;
+            overflow-wrap: anywhere;
+            color: #b8c9df;
+            font-size: 11px;
+            max-height: 350px;
+            overflow: auto;
+        }
+
+        footer {
+            text-align: center;
+            color: var(--muted);
+            font-size: 11px;
+            padding: 25px;
+            border-top: 1px solid var(--border);
+        }
+
+        @media (max-width: 600px) {
+            header {
+                align-items: flex-start;
+            }
+
+            .metric-value {
+                font-size: 25px;
+            }
+
+            main {
+                padding: 18px 4%;
+            }
+        }
+    </style>
+</head>
+
+<body>
+<header>
+    <div>
+        <h1>VYURAX</h1>
+        <div class="subtitle">ADAPTIVE CYBERSECURITY MONITORING</div>
+    </div>
+    <button id="refreshButton" type="button">Refresh Monitoring</button>
+</header>
+
+<main>
+    <div class="status-line">
+        <span>System status:</span>
+        <span id="systemStatus" class="badge unavailable">Loading</span>
+        <span id="lastUpdated">Waiting for first collection...</span>
+    </div>
+
+    <div id="globalError" hidden class="notice error-notice"></div>
+
+    <section class="grid">
+        <article class="panel">
+            <div class="metric-label">Available sources</div>
+            <div class="metric-value" id="availableSources">—</div>
+            <div class="muted">Monitoring data sources</div>
+        </article>
+
+        <article class="panel">
+            <div class="metric-label">Live components</div>
+            <div class="metric-value" id="componentTotal">—</div>
+            <div class="muted">Best-effort runtime snapshot</div>
+        </article>
+
+        <article class="panel">
+            <div class="metric-label">Unresolved recoveries</div>
+            <div class="metric-value" id="unresolvedRecoveries">—</div>
+            <div class="muted">ASLFR recovery journal</div>
+        </article>
+
+        <article class="panel">
+            <div class="metric-label">Pending events</div>
+            <div class="metric-value" id="pendingEvents">—</div>
+            <div class="muted">Durable event outbox</div>
+        </article>
+    </section>
+
+    <section class="panel">
+        <h2>Eight-Layer Defense Architecture</h2>
+        <div id="componentWarning" hidden class="notice"></div>
+        <div class="formation-grid" id="componentFormations">
+            <p class="muted">Loading component information...</p>
+        </div>
+    </section>
+
+    <section class="panel">
+        <h2>Formation Coordination</h2>
+        <div id="formationStatus">
+            <p class="muted">Loading formation state...</p>
+        </div>
+    </section>
+
+    <section class="grid">
+        <article class="panel">
+            <h2>ASLFR Recovery</h2>
+            <div id="aslfrStatus" class="muted">Loading...</div>
+        </article>
+
+        <article class="panel">
+            <h2>CADR Operations</h2>
+            <div id="cadrStatus" class="muted">Loading...</div>
+        </article>
+
+        <article class="panel">
+            <h2>Event Propagation</h2>
+            <div id="eventStatus" class="muted">Loading...</div>
+        </article>
+    </section>
+
+    <section class="panel">
+        <h2>Firewall Audit History</h2>
+        <div id="auditStatus" class="muted">Loading...</div>
+        <div class="table-wrap">
+            <table>
+                <thead>
+                    <tr>
+                        <th>Action ID</th>
+                        <th>State</th>
+                        <th>Details</th>
+                    </tr>
+                </thead>
+                <tbody id="auditRows">
+                    <tr><td colspan="3">Loading...</td></tr>
+                </tbody>
+            </table>
+        </div>
+    </section>
+
+    <section class="panel">
+        <h2>Monitoring Source Availability</h2>
+        <div id="sourceStatus">Loading...</div>
+    </section>
+
+    <section class="panel">
+        <h2>Operational Limitations</h2>
+        <p class="muted">
+            Component live-state collection is best-effort and not atomic.
+            Persisted component state is reported separately. Monitoring
+            does not initiate failover, rotate strategies, approve firewall
+            actions, or modify security policies.
+        </p>
+        <p class="muted">
+            MTTD, MTTR, and other metrics without a verified measurement
+            source are not estimated or fabricated.
+        </p>
+    </section>
+</main>
+
+<footer>
+    VYURAX Security Monitoring | Read-only dashboard
+</footer>
+
+<script>
+"use strict";
+
+const API = "/api/v1/monitoring";
+const REFRESH_INTERVAL = 15000;
+
+const LAYERS = [
+    "External Perimeter Defense",
+    "Network Segmentation and Traffic Control",
+    "Identity and Access Security",
+    "Endpoint and Workload Security",
+    "Application Security",
+    "Data Protection and Privacy",
+    "Privileged Infrastructure Security",
+    "Critical Asset Protection"
+];
+
+const $ = (id) => document.getElementById(id);
+
+function escapeHTML(value) {
+    return String(value ?? "").replace(/[&<>"']/g, char => ({
+        "&": "&amp;",
+        "<": "&lt;",
+        ">": "&gt;",
+        '"': "&quot;",
+        "'": "&#39;"
+    })[char]);
+}
+
+function badge(status) {
+    const value = String(status ?? "unknown").toLowerCase();
+    const allowed = ["healthy", "degraded", "unavailable"];
+    const cls = allowed.includes(value) ? value : "unavailable";
+
+    return `<span class="badge ${cls}">${escapeHTML(value)}</span>`;
+}
+
+function setUnavailable(id, message) {
+    $(id).textContent = message;
+}
+
+async function fetchSection(name) {
+    const response = await fetch(`${API}/${name}`, {
+        method: "GET",
+        headers: { "Accept": "application/json" },
+        cache: "no-store"
+    });
+
+    if (!response.ok) {
+        throw new Error(`${name}: HTTP ${response.status}`);
+    }
+
+    return response.json();
+}
+
+function renderSources(health) {
+    $("availableSources").textContent =
+        `${health.available_sources}/${health.total_sources}`;
+
+    $("systemStatus").className =
+        `badge ${health.status || "unavailable"}`;
+
+    $("systemStatus").textContent =
+        health.status || "unknown";
+
+    $("lastUpdated").textContent =
+        `Health collected: ${health.collected_at || "unknown"}`;
+
+    const sources = health.sources || {};
+
+    $("sourceStatus").innerHTML =
+        Object.entries(sources).map(([name, result]) => `
+            <div class="data-row">
+                <span>${escapeHTML(name)}</span>
+                <span>
+                    ${badge(result.available ? "healthy" : "unavailable")}
+                </span>
+            </div>
+            ${result.error ? `
+                <div class="muted">${escapeHTML(result.error)}</div>
+            ` : ""}
+        `).join("") || "No source information available.";
+}
+
+function renderComponents(result) {
+    const live = result.live;
+
+    if (!live || !live.available || !live.data) {
+        $("componentTotal").textContent = "—";
+        $("componentFormations").textContent =
+            "Live component information unavailable.";
+
+        $("componentWarning").hidden = false;
+        $("componentWarning").textContent =
+            live?.error || "Live component data unavailable.";
+        return;
+    }
+
+    const data = live.data;
+    const components = data.components || [];
+
+    $("componentTotal").textContent = data.total ?? "—";
+
+    $("componentWarning").hidden = false;
+    $("componentWarning").textContent =
+        "Best-effort live snapshot. This data is not atomic.";
+
+    const groups = ["primary", "secondary"];
+
+    $("componentFormations").innerHTML = groups.map(formation => {
+        const records = components.filter(
+            item => String(item.formation).toLowerCase() === formation
+        );
+
+        const layerRows = Array.from({ length: 8 }, (_, index) => {
+            const layer = index + 1;
+
+            const matching = records.filter(
+                item => Number(item.layer_id) === layer
+            );
+
+            const content = matching.length
+                ? matching.map(item => `
+                    <div class="layer-row">
+                        <span>
+                            ${escapeHTML(item.component_id)}
+                            <span class="muted">
+                                (${escapeHTML(item.role)})
+                            </span>
+                        </span>
+                        ${badge(item.status)}
+                    </div>
+                `).join("")
+                : `<div class="layer-row">
+                    <span class="muted">No component registered</span>
+                    ${badge("unavailable")}
+                </div>`;
+
+            return `
+                <h3>Layer ${layer}: ${escapeHTML(LAYERS[index])}</h3>
+                ${content}
+            `;
+        }).join("");
+
+        return `
+            <div class="formation-card">
+                <h3>${escapeHTML(formation.toUpperCase())} Formation</h3>
+                ${layerRows}
+            </div>
+        `;
+    }).join("");
+
+    const persisted = result.persisted;
+
+    if (persisted?.available) {
+        $("componentWarning").textContent +=
+            ` Persisted records: ${persisted.data.total}. ` +
+            "Persisted and live snapshots are collected separately.";
+    }
+}
+
+function renderFormations(result) {
+    if (!result.available || !result.data) {
+        $("formationStatus").textContent =
+            result.error || "Formation state unavailable.";
+        return;
+    }
+
+    $("formationStatus").innerHTML =
+        Object.entries(result.data).map(([name, state]) => `
+            <div class="formation-card">
+                <h3>${escapeHTML(name.toUpperCase())}</h3>
+                <div class="data-row">
+                    <span>Direction</span>
+                    <strong>${escapeHTML(state.direction)}</strong>
+                </div>
+                <div class="data-row">
+                    <span>Current layer</span>
+                    <strong>${escapeHTML(state.current_layer)}</strong>
+                </div>
+                <div class="data-row">
+                    <span>Cycle count</span>
+                    <strong>${escapeHTML(state.cycle_count)}</strong>
+                </div>
+                <div class="data-row">
+                    <span>Layer sequence</span>
+                    <strong>${escapeHTML(
+                        (state.layer_sequence || []).join(" → ")
+                    )}</strong>
+                </div>
+            </div>
+        `).join("");
+}
+
+function renderASLFR(result) {
+    if (!result.available || !result.data) {
+        $("unresolvedRecoveries").textContent = "—";
+        $("aslfrStatus").textContent =
+            result.error || "Recovery information unavailable.";
+        return;
+    }
+
+    const data = result.data;
+    $("unresolvedRecoveries").textContent =
+        data.unresolved_records ?? "—";
+
+    $("aslfrStatus").innerHTML = `
+        <div class="data-row">
+            <span>Total records</span>
+            <strong>${escapeHTML(data.total_records)}</strong>
+        </div>
+        <div class="data-row">
+            <span>Unresolved</span>
+            <strong>${escapeHTML(data.unresolved_records)}</strong>
+        </div>
+        ${Object.entries(data.state_counts || {}).map(([state, count]) => `
+            <div class="data-row">
+                <span>${escapeHTML(state)}</span>
+                <strong>${escapeHTML(count)}</strong>
+            </div>
+        `).join("")}
+    `;
+}
+
+function renderCADR(result) {
+    if (!result.available || !result.data) {
+        $("cadrStatus").textContent =
+            result.error || "CADR information unavailable.";
+        return;
+    }
+
+    const data = result.data;
+
+    $("cadrStatus").innerHTML = `
+        <div class="data-row">
+            <span>Registered strategies</span>
+            <strong>${escapeHTML(data.strategies?.length ?? 0)}</strong>
+        </div>
+        <div class="data-row">
+            <span>Active assignments</span>
+            <strong>${escapeHTML(data.active_assignments?.length ?? 0)}</strong>
+        </div>
+        <div class="data-row">
+            <span>Total rotation history</span>
+            <strong>${escapeHTML(data.rotation_history_total ?? 0)}</strong>
+        </div>
+        <div class="data-row">
+            <span>History truncated</span>
+            <strong>${escapeHTML(data.rotation_history_truncated)}</strong>
+        </div>
+    `;
+}
+
+function renderEvents(result) {
+    if (!result.available || !result.data) {
+        $("pendingEvents").textContent = "—";
+        $("eventStatus").textContent =
+            result.error || "Event information unavailable.";
+        return;
+    }
+
+    const data = result.data;
+    const pending = Number(data.pending);
+
+    $("pendingEvents").textContent =
+        Number.isFinite(pending) ? pending : "—";
+
+    $("eventStatus").innerHTML =
+        Object.entries(data).map(([key, value]) => `
+            <div class="data-row">
+                <span>${escapeHTML(key)}</span>
+                <strong>${escapeHTML(value)}</strong>
+            </div>
+        `).join("");
+}
+
+function renderAudit(result) {
+    if (!result.available || !result.data) {
+        $("auditStatus").textContent =
+            result.error || "Firewall audit unavailable.";
+
+        $("auditRows").innerHTML =
+            '<tr><td colspan="3">Audit records unavailable.</td></tr>';
+        return;
+    }
+
+    const data = result.data;
+    const records = data.records || [];
+
+    $("auditStatus").textContent =
+        `${data.total_records} audit records`;
+
+    $("auditRows").innerHTML = records.length
+        ? records.slice(-100).reverse().map(record => `
+            <tr>
+                <td>${escapeHTML(record.action_id)}</td>
+                <td>${badge(record.state)}</td>
+                <td><pre>${escapeHTML(
+                    JSON.stringify(record, null, 2)
+                )}</pre></td>
+            </tr>
+        `).join("")
+        : '<tr><td colspan="3">No audit records.</td></tr>';
+}
+
+async function refreshDashboard() {
+    const button = $("refreshButton");
+    button.disabled = true;
+    button.textContent = "Refreshing...";
+
+    $("globalError").hidden = true;
+
+    const sections = [
+        ["health", renderSources],
+        ["components", renderComponents],
+        ["formations", renderFormations],
+        ["aslfr", renderASLFR],
+        ["cadr", renderCADR],
+        ["events", renderEvents],
+        ["audit", renderAudit]
+    ];
+
+    const results = await Promise.allSettled(
+        sections.map(([name]) => fetchSection(name))
+    );
+
+    const failures = [];
+
+    results.forEach((result, index) => {
+        const [name, renderer] = sections[index];
+
+        if (result.status === "fulfilled") {
+            renderer(result.value);
+        } else {
+            failures.push(`${name}: ${result.reason.message}`);
+
+            if (name === "health") {
+                $("systemStatus").textContent = "unavailable";
+                $("systemStatus").className = "badge unavailable";
+                $("availableSources").textContent = "—";
+                $("sourceStatus").textContent =
+                    "Health endpoint unavailable.";
+            } else if (name === "components") {
+                setUnavailable("componentTotal", "—");
+                setUnavailable(
+                    "componentFormations",
+                    "Component endpoint unavailable."
+                );
+            } else if (name === "formations") {
+                setUnavailable(
+                    "formationStatus",
+                    "Formation endpoint unavailable."
+                );
+            } else if (name === "aslfr") {
+                setUnavailable("unresolvedRecoveries", "—");
+                setUnavailable(
+                    "aslfrStatus",
+                    "ASLFR endpoint unavailable."
+                );
+            } else if (name === "cadr") {
+                setUnavailable(
+                    "cadrStatus",
+                    "CADR endpoint unavailable."
+                );
+            } else if (name === "events") {
+                setUnavailable("pendingEvents", "—");
+                setUnavailable(
+                    "eventStatus",
+                    "Event endpoint unavailable."
+                );
+            } else if (name === "audit") {
+                setUnavailable(
+                    "auditStatus",
+                    "Audit endpoint unavailable."
+                );
+                $("auditRows").innerHTML =
+                    '<tr><td colspan="3">Endpoint unavailable.</td></tr>';
+            }
+        }
+    });
+
+    if (failures.length) {
+        $("globalError").hidden = false;
+        $("globalError").textContent =
+            "Some monitoring sections could not be collected: " +
+            failures.join(" | ");
+    }
+
+    $("lastUpdated").textContent =
+        `Dashboard refresh: ${new Date().toLocaleString()}`;
+
+    button.disabled = false;
+    button.textContent = "Refresh Monitoring";
+}
+
+$("refreshButton").addEventListener("click", refreshDashboard);
+
+refreshDashboard();
+setInterval(refreshDashboard, REFRESH_INTERVAL);
+</script>
+</body>
+</html>

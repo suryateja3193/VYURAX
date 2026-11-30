@@ -293,3 +293,55 @@ class CADREngine:
                 )
 
                 raise
+
+    def get_monitoring_snapshot(self) -> dict:
+        """Return a defensive, read-only snapshot of CADR state."""
+
+        with self._lock:
+            strategies = [
+                {
+                    "strategy_id": strategy.strategy_id,
+                    "layer_id": strategy.layer_id,
+                    "formation": strategy.formation,
+                    "enforcement_method": strategy.enforcement_method,
+                    "status": strategy.status.value,
+                    "verified": strategy.verified,
+                }
+                for strategy in sorted(
+                    self.strategies.values(),
+                    key=lambda item: item.strategy_id,
+                )
+            ]
+
+            active_assignments = [
+                {
+                    "formation": formation,
+                    "layer_id": layer_id,
+                    "strategy_id": strategy_id,
+                }
+                for (formation, layer_id), strategy_id
+                in sorted(self.active_strategies.items())
+            ]
+
+            history_total = len(self.rotation_history)
+
+            recent_history = [
+                {
+                    "previous_strategy": record.previous_strategy,
+                    "new_strategy": record.new_strategy,
+                    "layer_id": record.layer_id,
+                    "formation": record.formation,
+                    "timestamp": record.timestamp,
+                    "success": record.success,
+                    "reason": record.reason,
+                }
+                for record in self.rotation_history[-50:]
+            ]
+
+            return {
+                "strategies": strategies,
+                "active_assignments": active_assignments,
+                "rotation_history": recent_history,
+                "rotation_history_total": history_total,
+                "rotation_history_truncated": history_total > 50,
+            }

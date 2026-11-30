@@ -557,3 +557,78 @@ def test_invalid_rotation_window_is_rejected(window):
             policy_validator=create_policy_validator(),
             rotation_window_seconds=window,
         )
+
+def test_monitoring_snapshot_reports_cadr_state():
+    engine, first, second = create_engine_with_two_strategies()
+
+    engine.rotate(
+        "strategy-A",
+        "strategy-B",
+        health_check=lambda strategy: True,
+    )
+
+    snapshot = engine.get_monitoring_snapshot()
+
+    assert len(snapshot["strategies"]) == 2
+    assert snapshot["active_assignments"] == [
+        {
+            "formation": "primary",
+            "layer_id": 1,
+            "strategy_id": "strategy-B",
+        }
+    ]
+
+    assert snapshot["rotation_history_total"] == 1
+    assert snapshot["rotation_history_truncated"] is False
+
+    assert snapshot["rotation_history"][0]["success"] is True
+    assert snapshot["rotation_history"][0]["previous_strategy"] == "strategy-A"
+    assert snapshot["rotation_history"][0]["new_strategy"] == "strategy-B"
+
+
+def test_monitoring_snapshot_does_not_expose_mutable_engine_state():
+    engine, first, second = create_engine_with_two_strategies()
+
+    snapshot = engine.get_monitoring_snapshot()
+
+    snapshot["strategies"][0]["strategy_id"] = "modified"
+    snapshot["active_assignments"][0]["strategy_id"] = "modified"
+    snapshot["rotation_history"].append({"success": False})
+
+    refreshed = engine.get_monitoring_snapshot()
+
+    assert refreshed["strategies"][0]["strategy_id"] == "strategy-A"
+    assert refreshed["active_assignments"][0]["strategy_id"] == "strategy-A"
+    assert refreshed["rotation_history"] == []
+
+
+def test_monitoring_snapshot_limits_recent_rotation_history():
+    engine = CADREngine(
+        policy_validator=create_policy_validator(),
+        max_rotations_per_window=100,
+    )
+
+    strategies = [
+        create_strategy(f"strategy-{index}")
+        for index in range(52)
+    ]
+
+    for strategy in strategies:
+        engine.register_strategy(strategy)
+
+    engine.activate_initial_strategy("strategy-0")
+
+    for index in range(51):
+        engine.rotate(
+            f"strategy-{index}",
+            f"strategy-{index + 1}",
+            health_check=lambda strategy: True,
+        )
+
+    snapshot = engine.get_monitoring_snapshot()
+
+    assert snapshot["rotation_history_total"] == 51
+    assert len(snapshot["rotation_history"]) == 50
+    assert snapshot["rotation_history_truncated"] is True
+    assert snapshot["rotation_history"][0]["previous_strategy"] == "strategy-1"
+    assert snapshot["rotation_history"][-1]["new_strategy"] == "strategy-51"

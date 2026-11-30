@@ -1,0 +1,102 @@
+
+"""Read-only FastAPI endpoints for VYURAX monitoring."""
+
+from fastapi import APIRouter, Depends, HTTPException, Request
+
+from backend.app.core.monitoring_service import MonitoringService
+
+
+router = APIRouter(
+    prefix="/api/v1/monitoring",
+    tags=["Monitoring"],
+)
+
+
+def get_monitoring_service(request: Request) -> MonitoringService:
+    """Retrieve the application-configured MonitoringService."""
+
+    service = getattr(
+        request.app.state,
+        "monitoring_service",
+        None,
+    )
+
+    if not isinstance(service, MonitoringService):
+        raise HTTPException(
+            status_code=503,
+            detail="Monitoring service is not configured.",
+        )
+
+    return service
+
+
+@router.get("/health")
+def monitoring_health(
+    service: MonitoringService = Depends(get_monitoring_service),
+):
+    """Return monitoring-source availability."""
+
+    return service.get_health()
+
+
+@router.get("/overview")
+def monitoring_overview(
+    service: MonitoringService = Depends(get_monitoring_service),
+):
+    """Return the consolidated monitoring overview."""
+
+    return service.get_overview()
+
+
+@router.get("/components")
+def monitoring_components(
+    service: MonitoringService = Depends(get_monitoring_service),
+):
+    """Return live and persisted component information."""
+
+    return service.get_components()
+
+
+@router.get("/formations")
+def monitoring_formations(
+    service: MonitoringService = Depends(get_monitoring_service),
+):
+    """Return primary and secondary formation state."""
+
+    return service.get_formations()
+
+
+@router.get("/aslfr")
+def monitoring_aslfr(
+    service: MonitoringService = Depends(get_monitoring_service),
+):
+    """Return ASLFR recovery journal information."""
+
+    return service.get_aslfr()
+
+
+@router.get("/cadr")
+def monitoring_cadr(
+    service: MonitoringService = Depends(get_monitoring_service),
+):
+    """Return CADR strategies and rotation history."""
+
+    return service.get_cadr()
+
+
+@router.get("/events")
+def monitoring_events(
+    service: MonitoringService = Depends(get_monitoring_service),
+):
+    """Return durable event-delivery statistics."""
+
+    return service.get_events()
+
+
+@router.get("/audit")
+def monitoring_audit(
+    service: MonitoringService = Depends(get_monitoring_service),
+):
+    """Return firewall action audit history."""
+
+    return service.get_audit()
