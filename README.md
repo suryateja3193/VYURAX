@@ -103,6 +103,12 @@ The dashboard is read-only. Monitoring does not independently initiate failover,
 
 ## 4. Prototype Implementation Status
 
+**Layer implementation boundary**
+
+Layer 1 (External Perimeter Defense) contains the prototype's initial concrete security technology integrations, including passive Suricata telemetry ingestion and dry-run firewall policy evaluation.
+
+Layers 2–8 currently provide architectural definitions and simulated defensive components. Their corresponding real-world security technology integrations have not yet been implemented.
+
 The prototype currently includes:
 
 - Eight-layer architectural registry.
@@ -240,6 +246,7 @@ Important limitations include:
 - No production backup and recovery automation.
 - No independent penetration-test certification.
 - No complete browser-based JavaScript runtime validation.
+- The integrated runtime currently initializes CADR with an empty policy-rule collection. A complete operational adaptive security policy set remains future work.
 
 The prototype must be evaluated in a controlled and isolated environment.
 
