@@ -6,6 +6,12 @@ import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 from threading import RLock
+from backend.app.core.acrr_schema import (
+    CURRENT_SCHEMA_VERSION,
+    read_supported_schema_version,
+    validate_version_one_schema,
+    migrate_version_zero_to_one,
+)
 from backend.app.core.component_manager import SecurityComponent
 
 
@@ -53,6 +59,129 @@ class EventStore:
 
         return connection
 
+    @staticmethod
+    def _audit_unresolved_recovery_ownership(
+        connection: sqlite3.Connection,
+    ) -> None:
+        """Reject conflicting unresolved ASLFR ownership."""
+
+        # Audit existing unresolved recovery records.
+        # Triggers protect new writes but do not retroactively
+        # validate records already present in an older database.
+        unresolved_records = connection.execute("""
+            SELECT
+                recovery_id,
+                active_component_id,
+                standby_component_id
+            FROM recovery_journal
+            WHERE state IN (
+                'PREPARED',
+                'REQUIRES_RECONCILIATION'
+            )
+            ORDER BY recovery_id
+        """).fetchall()
+
+        claimed_components = {}
+
+        for record in unresolved_records:
+            recovery_id = record["recovery_id"]
+
+            for component_id in (
+                record["active_component_id"],
+                record["standby_component_id"],
+            ):
+                existing_owner = claimed_components.get(component_id)
+
+                if (
+                    existing_owner is not None
+                    and existing_owner != recovery_id
+                ):
+                    raise RuntimeError(
+                        "Conflicting unresolved ASLFR recovery "
+                        f"ownership detected for component "
+                        f"{component_id!r}: recovery "
+                        f"{existing_owner!r} and {recovery_id!r}."
+                    )
+
+                claimed_components[component_id] = recovery_id
+
+    @staticmethod
+    def _validate_legacy_protection_objects(
+        connection: sqlite3.Connection,
+    ) -> None:
+        """Reject missing legacy protection triggers and indexes."""
+
+        required_objects = {
+            (
+                "trigger",
+                "trg_recovery_ownership_insert",
+                "recovery_journal",
+            ),
+            (
+                "trigger",
+                "trg_recovery_ownership_update",
+                "recovery_journal",
+            ),
+            (
+                "trigger",
+                "trg_firewall_audit_no_update",
+                "firewall_action_audit",
+            ),
+            (
+                "trigger",
+                "trg_firewall_audit_no_delete",
+                "firewall_action_audit",
+            ),
+            (
+                "trigger",
+                "trg_firewall_unique_active_removal",
+                "firewall_action_audit",
+            ),
+            (
+                "index",
+                "idx_security_components_formation_layer",
+                "security_components",
+            ),
+            (
+                "index",
+                "idx_firewall_audit_action",
+                "firewall_action_audit",
+            ),
+            (
+                "index",
+                "idx_firewall_audit_state",
+                "firewall_action_audit",
+            ),
+            (
+                "index",
+                "idx_suricata_processed_event",
+                "suricata_processed_records",
+            ),
+            (
+                "index",
+                "idx_event_outbox_pending",
+                "event_outbox",
+            ),
+        }
+
+        existing_objects = {
+            tuple(row)
+            for row in connection.execute("""
+                SELECT type, name, tbl_name
+                FROM sqlite_master
+                WHERE type IN ('trigger', 'index')
+            """).fetchall()
+        }
+
+        missing_objects = required_objects - existing_objects
+
+        if missing_objects:
+            raise RuntimeError(
+                "Required legacy protection objects are missing: "
+                f"{sorted(missing_objects)}."
+            )
+
+
     def _initialize_database(self) -> None:
         """Create durable event, recovery, component, and audit storage tables."""
 
@@ -61,6 +190,26 @@ class EventStore:
 
             try:
                 connection.execute("BEGIN IMMEDIATE")
+
+                # Reject unsupported database schema versions
+                # before performing schema modifications.
+                schema_version = read_supported_schema_version(
+                    connection
+                )
+
+                if schema_version == CURRENT_SCHEMA_VERSION:
+                    validate_version_one_schema(connection)
+
+                    self._validate_legacy_protection_objects(
+                        connection
+                    )
+
+                    self._audit_unresolved_recovery_ownership(
+                        connection
+                    )
+
+                    connection.commit()
+                    return
 
                 connection.execute("""
                     CREATE TABLE IF NOT EXISTS event_outbox (
@@ -187,45 +336,9 @@ class EventStore:
                     END
                 """)
 
-                # Audit existing unresolved recovery records.
-                # Triggers protect new writes but do not retroactively
-                # validate records already present in an older database.
-                unresolved_records = connection.execute("""
-                    SELECT
-                        recovery_id,
-                        active_component_id,
-                        standby_component_id
-                    FROM recovery_journal
-                    WHERE state IN (
-                        'PREPARED',
-                        'REQUIRES_RECONCILIATION'
-                    )
-                    ORDER BY recovery_id
-                """).fetchall()
-
-                claimed_components = {}
-
-                for record in unresolved_records:
-                    recovery_id = record["recovery_id"]
-
-                    for component_id in (
-                        record["active_component_id"],
-                        record["standby_component_id"],
-                    ):
-                        existing_owner = claimed_components.get(component_id)
-
-                        if (
-                            existing_owner is not None
-                            and existing_owner != recovery_id
-                        ):
-                            raise RuntimeError(
-                                "Conflicting unresolved ASLFR recovery "
-                                f"ownership detected for component "
-                                f"{component_id!r}: recovery "
-                                f"{existing_owner!r} and {recovery_id!r}."
-                            )
-
-                        claimed_components[component_id] = recovery_id
+                self._audit_unresolved_recovery_ownership(
+                    connection
+                )
 
                 # Durable component state for ASLFR recovery.
                 connection.execute("""
@@ -551,6 +664,15 @@ class EventStore:
                     idx_event_outbox_pending
                     ON event_outbox(status, next_attempt_at)
                 """)
+
+                self._validate_legacy_protection_objects(
+                    connection
+                )
+
+                # All legacy tables are now available.
+                # Extend the schema and advance its version
+                # inside this initialization transaction.
+                migrate_version_zero_to_one(connection)
 
                 connection.commit()
 

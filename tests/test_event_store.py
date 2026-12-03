@@ -1815,10 +1815,23 @@ def test_startup_rejects_legacy_database_with_conflicting_recovery_ownership(
 
 
 def test_firewall_audit_migration_preserves_records_and_indexes(tmp_path):
+    from contextlib import closing
+    from unittest.mock import patch
+
     database_path = tmp_path / "legacy_firewall_audit.db"
 
-    # Initialize the surrounding EventStore schema first.
-    EventStore(database_path)
+    # Construct the surrounding legacy version-0 schema
+    # without executing the new ACRR migration.
+    with patch(
+        "backend.app.core.event_store.migrate_version_zero_to_one",
+        return_value=None,
+    ):
+        EventStore(database_path)
+
+    with closing(sqlite3.connect(database_path)) as legacy_connection:
+        assert legacy_connection.execute(
+            "PRAGMA user_version"
+        ).fetchone()[0] == 0
 
     # Replace the audit table with its previous schema, which did not
     # support the DENIED state.
@@ -1884,8 +1897,14 @@ def test_firewall_audit_migration_preserves_records_and_indexes(tmp_path):
     finally:
         connection.close()
 
-    # Startup must migrate the old table without losing its record.
+    # Startup must migrate the old firewall table and
+    # upgrade the complete database to ACRR schema version 1.
     EventStore(database_path)
+
+    with closing(sqlite3.connect(database_path)) as migrated_connection:
+        assert migrated_connection.execute(
+            "PRAGMA user_version"
+        ).fetchone()[0] == 1
 
     connection = sqlite3.connect(database_path)
 
