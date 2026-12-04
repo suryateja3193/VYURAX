@@ -3481,3 +3481,2422 @@ def test_terminal_failure_reason_consistency(database):
     ) == set()
 
     _assert_database_integrity(connection)
+
+
+# ============================================================
+# STEP 6B: TRANSACTIONAL VERIFICATION EVIDENCE PERSISTENCE
+# ============================================================
+
+def _prepare_evidence_persistence_fixture(database, progression=4):
+    connection, store = _prepare_retrieval_fixture(database)
+
+    record = store.get_remediation_record("retrieval-test")
+
+    record = _advance_reconciliation_fixture(
+        connection, store, record, progression
+    )
+
+    return connection, store, record
+
+
+def _verification_evidence_fixture(record, **changes):
+    from datetime import datetime, timedelta, timezone
+    from backend.app.models.acrr_models import (
+        TrustVerificationResult,
+        VerificationType,
+        VerificationOutcome,
+    )
+
+    timestamp = datetime.now(timezone.utc)
+
+    values = {
+        "verification_id": "verification-1",
+        "verification_run_id": "verification-run-1",
+        "remediation_id": record.remediation_id,
+        "component_id": record.component_id,
+        "active_component_id": record.active_component_id,
+        "component_generation": record.component_generation,
+        "active_component_generation":
+            record.active_component_generation,
+        "strategy_generation": record.strategy_generation,
+        "verification_type":
+            VerificationType.CONFIGURATION_INTEGRITY,
+        "verifier_id": "controlled-test-verifier",
+        "result": VerificationOutcome.PASSED,
+        "configuration_digest": "c" * 64,
+        "evidence_digest": "d" * 64,
+        "attestation_key_id": "controlled-test-key",
+        "attestation": "synthetic-test-attestation",
+        "policy_version": record.policy_version,
+        "verified_at": timestamp,
+        "expires_at": timestamp + timedelta(minutes=10),
+        "details": "Synthetic verification evidence fixture",
+    }
+
+    values.update(changes)
+
+    return TrustVerificationResult(**values)
+
+
+def _persist_evidence(
+    store,
+    connection,
+    record,
+    evidence,
+    **changes,
+):
+    arguments = {
+        "expected_record": record,
+        "expected_sequence": 5,
+        "evidence": evidence,
+        "context": _lifecycle_context(record),
+        "expected_verification_run_id": "verification-run-1",
+        "expected_configuration_digest": "c" * 64,
+    }
+
+    arguments.update(changes)
+
+    return store._persist_verification_evidence(
+        connection, **arguments
+    )
+
+
+def _evidence_persistence_inventory(connection):
+    inventory = _ownership_inventory(connection)
+
+    for table in (
+        "remediation_verification_evidence",
+        "remediation_approvals",
+    ):
+        inventory[table] = sorted(
+            (
+                tuple(row)
+                for row in connection.execute(
+                    f"SELECT * FROM {table}"
+                )
+            ),
+            key=repr,
+        )
+
+    return inventory
+
+
+@pytest.mark.parametrize(
+    "category",
+    [
+        "CONFIGURATION_INTEGRITY",
+        "SOFTWARE_INTEGRITY",
+        "CREDENTIAL_SECURITY",
+        "ISOLATION_VERIFICATION",
+        "FUNCTIONAL_HEALTH",
+        "SECURITY_ASSESSMENT",
+    ],
+)
+@pytest.mark.parametrize(
+    "outcome",
+    ["PASSED", "FAILED", "INCONCLUSIVE"],
+)
+def test_evidence_persistence_categories_and_outcomes(
+    database, category, outcome
+):
+    from backend.app.models.acrr_models import (
+        VerificationType,
+        VerificationOutcome,
+    )
+
+    connection, store, record = (
+        _prepare_evidence_persistence_fixture(database)
+    )
+
+    evidence = _verification_evidence_fixture(
+        record,
+        verification_type=VerificationType(category),
+        result=VerificationOutcome(outcome),
+    )
+
+    before = _evidence_persistence_inventory(connection)
+
+    connection.execute("BEGIN IMMEDIATE")
+
+    assert _persist_evidence(
+        store, connection, record, evidence
+    ) == evidence
+
+    assert connection.in_transaction
+
+    with closing(store._connect()) as reader:
+        assert reader.execute(
+            "SELECT COUNT(*) FROM "
+            "remediation_verification_evidence"
+        ).fetchone()[0] == 0
+
+    connection.commit()
+
+    after = _evidence_persistence_inventory(connection)
+
+    for table in before:
+        if table != "remediation_verification_evidence":
+            assert after[table] == before[table]
+
+    assert len(after["remediation_verification_evidence"]) == 1
+
+    with closing(store._connect()) as reader:
+        row = reader.execute(
+            "SELECT * FROM remediation_verification_evidence "
+            "WHERE verification_id = ?",
+            (evidence.verification_id,),
+        ).fetchone()
+
+        assert row["verification_type"] == category
+        assert row["result"] == outcome
+        assert row["evidence_digest"] == evidence.evidence_digest
+        assert row["configuration_digest"] == evidence.configuration_digest
+        assert row["attestation"] == evidence.attestation
+
+    assert store.get_remediation_record(
+        record.remediation_id
+    ) == record
+
+    assert store.get_operation_restrictions(
+        "target"
+    ) == {"target"}
+
+    _assert_database_integrity(connection)
+
+
+@pytest.mark.parametrize("progression", range(4))
+def test_evidence_persistence_requires_verifying(
+    database, progression
+):
+    connection, store, record = (
+        _prepare_evidence_persistence_fixture(
+            database, progression
+        )
+    )
+
+    evidence = _verification_evidence_fixture(record)
+
+    before = _evidence_persistence_inventory(connection)
+
+    connection.execute("BEGIN IMMEDIATE")
+
+    with pytest.raises(
+        PermissionError, match="VERIFYING state"
+    ):
+        _persist_evidence(
+            store,
+            connection,
+            record,
+            evidence,
+            expected_sequence=progression + 1,
+        )
+
+    assert connection.in_transaction
+
+    assert _evidence_persistence_inventory(connection) == before
+
+    connection.commit()
+
+    assert _evidence_persistence_inventory(connection) == before
+
+
+@pytest.mark.parametrize("mode", [
+    "no-transaction",
+    "foreign-keys-disabled",
+    "stale-record",
+    "stale-sequence",
+    "missing-claim",
+    "wrong-run",
+    "wrong-configuration",
+    "wrong-policy",
+    "wrong-component",
+    "wrong-active-component",
+    "wrong-target-generation",
+    "wrong-active-generation",
+    "wrong-strategy-generation",
+    "invalid-identifier",
+    "invalid-details",
+])
+def test_evidence_persistence_rejects_invalid_prerequisites(
+    database, mode
+):
+    from dataclasses import replace
+
+    connection, store, record = (
+        _prepare_evidence_persistence_fixture(database)
+    )
+
+    evidence = _verification_evidence_fixture(record)
+
+    changes = {}
+
+    if mode == "foreign-keys-disabled":
+        connection.execute("PRAGMA foreign_keys = OFF")
+
+    elif mode == "stale-record":
+        changes["expected_record"] = replace(
+            record, reason="Different remediation snapshot"
+        )
+
+    elif mode == "stale-sequence":
+        changes["expected_sequence"] = 4
+
+    elif mode == "missing-claim":
+        connection.execute(
+            "DELETE FROM component_operation_claims "
+            "WHERE component_id = 'target'"
+        )
+
+    elif mode == "wrong-run":
+        changes["expected_verification_run_id"] = "wrong-run"
+
+    elif mode == "wrong-configuration":
+        changes["expected_configuration_digest"] = "e" * 64
+
+    elif mode == "wrong-policy":
+        evidence = replace(
+            evidence, policy_version="wrong-policy"
+        )
+
+    elif mode == "wrong-component":
+        evidence = replace(
+            evidence, component_id="wrong-target"
+        )
+
+    elif mode == "wrong-active-component":
+        evidence = replace(
+            evidence, active_component_id="wrong-partner"
+        )
+
+    elif mode == "wrong-target-generation":
+        evidence = replace(
+            evidence,
+            component_generation=record.component_generation + 1,
+        )
+
+    elif mode == "wrong-active-generation":
+        evidence = replace(
+            evidence,
+            active_component_generation=(
+                record.active_component_generation + 1
+            ),
+        )
+
+    elif mode == "wrong-strategy-generation":
+        evidence = replace(
+            evidence,
+            strategy_generation=record.strategy_generation + 1,
+        )
+
+    elif mode == "invalid-identifier":
+        evidence = replace(
+            evidence, verifier_id="invalid" + chr(0) + "identity"
+        )
+
+    elif mode == "invalid-details":
+        evidence = replace(
+            evidence, details="invalid" + chr(0) + "details"
+        )
+
+    before = _evidence_persistence_inventory(connection)
+
+    if mode != "no-transaction":
+        connection.execute("BEGIN IMMEDIATE")
+
+    if mode in ("no-transaction", "foreign-keys-disabled"):
+        exception = RuntimeError
+
+    elif mode in (
+        "stale-record", "stale-sequence", "missing-claim"
+    ):
+        exception = PermissionError
+
+    else:
+        exception = ValueError
+
+    with pytest.raises(exception):
+        _persist_evidence(
+            store,
+            connection,
+            record,
+            evidence,
+            **changes,
+        )
+
+    assert _evidence_persistence_inventory(connection) == before
+
+    if mode != "no-transaction":
+        assert connection.in_transaction
+        connection.rollback()
+
+    if mode == "foreign-keys-disabled":
+        connection.execute("PRAGMA foreign_keys = ON")
+
+    _assert_database_integrity(connection)
+
+
+@pytest.mark.parametrize("mode", [
+    "expired",
+    "future",
+    "before-verifying",
+])
+def test_evidence_persistence_rejects_invalid_time_window(
+    database, mode
+):
+    from datetime import datetime, timedelta, timezone
+
+    connection, store, record = (
+        _prepare_evidence_persistence_fixture(database)
+    )
+
+    timestamp = datetime.now(timezone.utc)
+
+    if mode == "expired":
+        verified_at = record.updated_at - timedelta(seconds=2)
+        expires_at = timestamp - timedelta(seconds=1)
+
+    elif mode == "future":
+        verified_at = timestamp + timedelta(minutes=1)
+        expires_at = timestamp + timedelta(minutes=10)
+
+    else:
+        verified_at = record.updated_at - timedelta(seconds=1)
+        expires_at = timestamp + timedelta(minutes=10)
+
+    evidence = _verification_evidence_fixture(
+        record,
+        verified_at=verified_at,
+        expires_at=expires_at,
+    )
+
+    before = _evidence_persistence_inventory(connection)
+
+    connection.execute("BEGIN IMMEDIATE")
+
+    with pytest.raises(
+        PermissionError, match="permitted time window"
+    ):
+        _persist_evidence(
+            store, connection, record, evidence
+        )
+
+    assert connection.in_transaction
+
+    assert _evidence_persistence_inventory(connection) == before
+
+    connection.commit()
+
+    assert _evidence_persistence_inventory(connection) == before
+
+
+@pytest.mark.parametrize(
+    "mode",
+    ["exact-replay", "conflicting-id", "conflicting-category"],
+)
+def test_evidence_persistence_rejects_duplicates(database, mode):
+    from dataclasses import replace
+
+    connection, store, record = (
+        _prepare_evidence_persistence_fixture(database)
+    )
+
+    evidence = _verification_evidence_fixture(record)
+
+    connection.execute("BEGIN IMMEDIATE")
+
+    _persist_evidence(
+        store, connection, record, evidence
+    )
+
+    connection.commit()
+
+    if mode == "exact-replay":
+        duplicate = evidence
+
+    elif mode == "conflicting-id":
+        duplicate = replace(
+            evidence, evidence_digest="e" * 64
+        )
+
+    else:
+        duplicate = replace(
+            evidence, verification_id="verification-2"
+        )
+
+    before = _evidence_persistence_inventory(connection)
+
+    connection.execute("BEGIN IMMEDIATE")
+
+    with pytest.raises(
+        PermissionError, match="already exists"
+    ):
+        _persist_evidence(
+            store, connection, record, duplicate
+        )
+
+    assert connection.in_transaction
+
+    assert _evidence_persistence_inventory(connection) == before
+
+    connection.commit()
+
+    assert _evidence_persistence_inventory(connection) == before
+
+    _assert_database_integrity(connection)
+
+
+def test_evidence_persistence_caller_rollback(database):
+    connection, store, record = (
+        _prepare_evidence_persistence_fixture(database)
+    )
+
+    evidence = _verification_evidence_fixture(record)
+
+    before = _evidence_persistence_inventory(connection)
+
+    connection.execute("BEGIN IMMEDIATE")
+
+    _persist_evidence(
+        store, connection, record, evidence
+    )
+
+    assert connection.in_transaction
+
+    connection.rollback()
+
+    assert _evidence_persistence_inventory(connection) == before
+
+    _assert_database_integrity(connection)
+
+
+@pytest.mark.parametrize(
+    "failure", ["insert-ignore", "insert-abort"]
+)
+def test_evidence_persistence_savepoint_atomicity(database, failure):
+    import sqlite3
+
+    connection, store, record = (
+        _prepare_evidence_persistence_fixture(database)
+    )
+
+    evidence = _verification_evidence_fixture(record)
+
+    action = (
+        "RAISE(IGNORE)"
+        if failure == "insert-ignore"
+        else "RAISE(ABORT, 'controlled evidence insertion failure')"
+    )
+
+    connection.execute(
+        f"""
+        CREATE TEMP TRIGGER verification_evidence_failure
+        BEFORE INSERT ON remediation_verification_evidence
+        BEGIN
+            SELECT {action};
+        END
+        """
+    )
+
+    before = _evidence_persistence_inventory(connection)
+
+    connection.execute("BEGIN IMMEDIATE")
+
+    exception = (
+        RuntimeError
+        if failure == "insert-ignore"
+        else sqlite3.IntegrityError
+    )
+
+    with pytest.raises(exception):
+        _persist_evidence(
+            store, connection, record, evidence
+        )
+
+    assert connection.in_transaction
+
+    assert _evidence_persistence_inventory(connection) == before
+
+    connection.commit()
+
+    assert _evidence_persistence_inventory(connection) == before
+
+    connection.execute(
+        "DROP TRIGGER verification_evidence_failure"
+    )
+
+    connection.execute("BEGIN IMMEDIATE")
+
+    assert _persist_evidence(
+        store, connection, record, evidence
+    ) == evidence
+
+    connection.commit()
+
+    _assert_database_integrity(connection)
+
+
+# ============================================================
+# STEP 6C: DURABLE VERIFICATION EVIDENCE RETRIEVAL
+# ============================================================
+
+def _commit_retrieval_evidence(
+    connection, store, record, evidence, **changes
+):
+    connection.execute("BEGIN IMMEDIATE")
+
+    try:
+        result = _persist_evidence(
+            store,
+            connection,
+            record,
+            evidence,
+            **changes,
+        )
+
+        connection.commit()
+
+        return result
+
+    except BaseException:
+        connection.rollback()
+        raise
+
+
+def _insert_historical_evidence_fixture(
+    connection, evidence, **changes
+):
+    """Test-only raw fixture; not an operational evidence interface."""
+    from dataclasses import asdict
+
+    values = asdict(evidence)
+
+    values["verification_type"] = evidence.verification_type.value
+    values["result"] = evidence.result.value
+    values["verified_at"] = evidence.verified_at.isoformat()
+    values["expires_at"] = evidence.expires_at.isoformat()
+
+    values.update(changes)
+
+    columns = ", ".join(values)
+    placeholders = ", ".join("?" for _ in values)
+
+    connection.execute(
+        "INSERT INTO remediation_verification_evidence "
+        f"({columns}) VALUES ({placeholders})",
+        tuple(values.values()),
+    )
+
+
+@pytest.mark.parametrize(
+    "outcome",
+    ["PASSED", "FAILED", "INCONCLUSIVE"],
+)
+def test_validated_evidence_retrieval(database, outcome):
+    from dataclasses import FrozenInstanceError
+    from backend.app.models.acrr_models import VerificationOutcome
+
+    connection, store, record = (
+        _prepare_evidence_persistence_fixture(database)
+    )
+
+    evidence = _verification_evidence_fixture(
+        record,
+        result=VerificationOutcome(outcome),
+    )
+
+    assert _commit_retrieval_evidence(
+        connection, store, record, evidence
+    ) == evidence
+
+    before = _evidence_persistence_inventory(connection)
+
+    results = store.get_verification_evidence(
+        record.remediation_id
+    )
+
+    assert type(results) is tuple
+    assert results == (evidence,)
+
+    assert store.get_verification_evidence(
+        record.remediation_id,
+        verification_run_id=evidence.verification_run_id,
+    ) == (evidence,)
+
+    with pytest.raises(FrozenInstanceError):
+        results[0].details = "Unauthorized modification"
+
+    reopened = _ownership_store(connection)
+
+    assert reopened.get_verification_evidence(
+        record.remediation_id
+    ) == (evidence,)
+
+    assert _evidence_persistence_inventory(connection) == before
+
+    _assert_database_integrity(connection)
+
+
+def test_empty_evidence_retrieval(database):
+    connection, store, record = (
+        _prepare_evidence_persistence_fixture(database)
+    )
+
+    before = _evidence_persistence_inventory(connection)
+
+    assert store.get_verification_evidence(
+        record.remediation_id
+    ) == ()
+
+    assert store.get_verification_evidence(
+        "nonexistent-remediation"
+    ) == ()
+
+    assert store.get_verification_evidence(
+        record.remediation_id,
+        verification_run_id="nonexistent-run",
+    ) == ()
+
+    assert _evidence_persistence_inventory(connection) == before
+
+
+def test_evidence_retrieval_run_filter_and_order(database):
+    from backend.app.models.acrr_models import VerificationType
+
+    connection, store, record = (
+        _prepare_evidence_persistence_fixture(database)
+    )
+
+    first = _verification_evidence_fixture(
+        record,
+        verification_id="verification-z",
+        verification_type=VerificationType.SOFTWARE_INTEGRITY,
+    )
+
+    second = _verification_evidence_fixture(
+        record,
+        verification_id="verification-a",
+        verification_type=VerificationType.CONFIGURATION_INTEGRITY,
+    )
+
+    third = _verification_evidence_fixture(
+        record,
+        verification_id="verification-run-two",
+        verification_run_id="verification-run-2",
+        verification_type=VerificationType.SECURITY_ASSESSMENT,
+    )
+
+    for evidence in (first, second, third):
+        _commit_retrieval_evidence(
+            connection,
+            store,
+            record,
+            evidence,
+            expected_verification_run_id=(
+                evidence.verification_run_id
+            ),
+        )
+
+    before = _evidence_persistence_inventory(connection)
+
+    assert store.get_verification_evidence(
+        record.remediation_id
+    ) == (second, first, third)
+
+    assert store.get_verification_evidence(
+        record.remediation_id,
+        verification_run_id="verification-run-1",
+    ) == (second, first)
+
+    assert store.get_verification_evidence(
+        record.remediation_id,
+        verification_run_id="verification-run-2",
+    ) == (third,)
+
+    assert store.get_verification_evidence(
+        record.remediation_id,
+        verification_run_id="unknown-run",
+    ) == ()
+
+    assert _evidence_persistence_inventory(connection) == before
+
+    _assert_database_integrity(connection)
+
+
+def test_historical_evidence_after_terminal_failure(database):
+    connection, store, record = (
+        _prepare_evidence_persistence_fixture(database)
+    )
+
+    evidence = _verification_evidence_fixture(record)
+
+    _commit_retrieval_evidence(
+        connection, store, record, evidence
+    )
+
+    connection.execute("BEGIN IMMEDIATE")
+
+    failed = _persist_failure(
+        store,
+        connection,
+        record,
+        sequence=5,
+    )
+
+    connection.commit()
+
+    assert failed.state is RemediationState.FAILED
+
+    before = _evidence_persistence_inventory(connection)
+
+    reopened = _ownership_store(connection)
+
+    assert reopened.get_verification_evidence(
+        record.remediation_id
+    ) == (evidence,)
+
+    assert reopened.get_remediation_record(
+        record.remediation_id
+    ) == failed
+
+    assert reopened.get_operation_restrictions("target") == set()
+
+    assert _evidence_persistence_inventory(connection) == before
+
+    _assert_database_integrity(connection)
+
+
+def test_expired_historical_evidence_retrieval(database):
+    from datetime import datetime, timedelta, timezone
+
+    connection, store, record = (
+        _prepare_evidence_persistence_fixture(database)
+    )
+
+    evidence = _verification_evidence_fixture(
+        record,
+        verified_at=record.updated_at,
+        expires_at=record.updated_at + timedelta(microseconds=1),
+    )
+
+    assert evidence.expires_at <= datetime.now(timezone.utc)
+
+    # Deliberately seed historical evidence in the isolated fixture.
+    # This does not use or weaken the current submission contract.
+    connection.execute("BEGIN IMMEDIATE")
+
+    _insert_historical_evidence_fixture(
+        connection, evidence
+    )
+
+    connection.commit()
+
+    before = _evidence_persistence_inventory(connection)
+
+    assert store.get_verification_evidence(
+        record.remediation_id
+    ) == (evidence,)
+
+    assert _evidence_persistence_inventory(connection) == before
+
+    _assert_database_integrity(connection)
+
+
+@pytest.mark.parametrize("mode", [
+    "wrong-target-generation",
+    "wrong-active-generation",
+    "wrong-strategy-generation",
+    "wrong-policy",
+    "invalid-timestamp",
+    "invalid-verifier-identity",
+])
+def test_retrieval_rejects_inconsistent_durable_evidence(
+    database, mode
+):
+    connection, store, record = (
+        _prepare_evidence_persistence_fixture(database)
+    )
+
+    evidence = _verification_evidence_fixture(record)
+
+    changes = {
+        "wrong-target-generation": {
+            "component_generation":
+                record.component_generation + 1,
+        },
+        "wrong-active-generation": {
+            "active_component_generation":
+                record.active_component_generation + 1,
+        },
+        "wrong-strategy-generation": {
+            "strategy_generation":
+                record.strategy_generation + 1,
+        },
+        "wrong-policy": {
+            "policy_version": "inconsistent-policy",
+        },
+        "invalid-timestamp": {
+            "verified_at": "not-a-utc-timestamp",
+        },
+        "invalid-verifier-identity": {
+            "verifier_id": "invalid" + chr(0) + "identity",
+        },
+    }[mode]
+
+    connection.execute("BEGIN IMMEDIATE")
+
+    _insert_historical_evidence_fixture(
+        connection,
+        evidence,
+        **changes,
+    )
+
+    connection.commit()
+
+    before = _evidence_persistence_inventory(connection)
+
+    for run_id in (
+        None,
+        evidence.verification_run_id,
+        "unrelated-run",
+    ):
+        with pytest.raises(
+            RuntimeError,
+            match="Invalid durable verification evidence",
+        ):
+            store.get_verification_evidence(
+                record.remediation_id,
+                verification_run_id=run_id,
+            )
+
+    assert _evidence_persistence_inventory(connection) == before
+
+    _assert_database_integrity(connection)
+
+
+@pytest.mark.parametrize("mode", [
+    "empty-remediation",
+    "noncanonical-remediation",
+    "invalid-run-type",
+    "embedded-nul-run",
+])
+def test_invalid_evidence_retrieval_identity(database, mode):
+    connection, store, record = (
+        _prepare_evidence_persistence_fixture(database)
+    )
+
+    remediation_id = record.remediation_id
+    run_id = None
+
+    if mode == "empty-remediation":
+        remediation_id = ""
+
+    elif mode == "noncanonical-remediation":
+        remediation_id = " " + remediation_id
+
+    elif mode == "invalid-run-type":
+        run_id = 42
+
+    else:
+        run_id = "run" + chr(0) + "identity"
+
+    before = _evidence_persistence_inventory(connection)
+
+    with pytest.raises(
+        ValueError,
+        match="Invalid verification retrieval identity",
+    ):
+        store.get_verification_evidence(
+            remediation_id,
+            verification_run_id=run_id,
+        )
+
+    assert _evidence_persistence_inventory(connection) == before
+
+
+# ============================================================
+# STEP 6D.2: CURRENT VERIFICATION EVIDENCE VALIDATION
+# ============================================================
+
+def _validate_current_evidence(
+    store, connection, record, **changes
+):
+    arguments = {
+        "expected_record": record,
+        "expected_sequence": 5,
+        "context": _lifecycle_context(record),
+        "expected_verification_run_id": "verification-run-1",
+        "expected_configuration_digest": "c" * 64,
+    }
+
+    arguments.update(changes)
+
+    return store._validate_current_verification_evidence(
+        connection, **arguments
+    )
+
+
+def test_current_evidence_validation_success(database):
+    connection, store, record = (
+        _prepare_evidence_persistence_fixture(database)
+    )
+
+    evidence = _verification_evidence_fixture(record)
+
+    _commit_retrieval_evidence(
+        connection, store, record, evidence
+    )
+
+    before = _evidence_persistence_inventory(connection)
+
+    connection.execute("BEGIN IMMEDIATE")
+
+    changes_before = connection.total_changes
+
+    assert _validate_current_evidence(
+        store, connection, record
+    ) == (evidence,)
+
+    assert connection.in_transaction
+    assert connection.total_changes == changes_before
+    assert _evidence_persistence_inventory(connection) == before
+
+    connection.commit()
+
+    assert _evidence_persistence_inventory(connection) == before
+
+    assert store.get_remediation_record(
+        record.remediation_id
+    ) == record
+
+    assert store.get_operation_restrictions("target") == {
+        "target",
+    }
+
+    _assert_database_integrity(connection)
+
+
+@pytest.mark.parametrize("progression", range(4))
+def test_current_evidence_requires_verifying(database, progression):
+    connection, store, record = (
+        _prepare_evidence_persistence_fixture(
+            database, progression
+        )
+    )
+
+    before = _evidence_persistence_inventory(connection)
+
+    connection.execute("BEGIN IMMEDIATE")
+
+    with pytest.raises(
+        PermissionError, match="VERIFYING state"
+    ):
+        _validate_current_evidence(
+            store,
+            connection,
+            record,
+            expected_sequence=progression + 1,
+        )
+
+    assert connection.in_transaction
+    assert _evidence_persistence_inventory(connection) == before
+
+    connection.rollback()
+
+
+@pytest.mark.parametrize("mode", [
+    "no-transaction",
+    "foreign-keys-disabled",
+    "stale-record",
+    "stale-sequence",
+    "invalid-sequence",
+    "invalid-context",
+    "missing-claim",
+    "wrong-policy",
+    "wrong-run",
+    "wrong-configuration",
+    "invalid-run",
+    "invalid-configuration",
+    "missing-evidence",
+])
+def test_current_evidence_rejects_invalid_prerequisites(
+    database, mode
+):
+    from dataclasses import replace
+
+    connection, store, record = (
+        _prepare_evidence_persistence_fixture(database)
+    )
+
+    if mode != "missing-evidence":
+        evidence = _verification_evidence_fixture(record)
+
+        _commit_retrieval_evidence(
+            connection, store, record, evidence
+        )
+
+    changes = {}
+
+    if mode == "foreign-keys-disabled":
+        connection.execute("PRAGMA foreign_keys = OFF")
+
+    elif mode == "stale-record":
+        changes["expected_record"] = replace(
+            record, reason="Stale verification snapshot"
+        )
+
+    elif mode == "stale-sequence":
+        changes["expected_sequence"] = 4
+
+    elif mode == "invalid-sequence":
+        changes["expected_sequence"] = True
+
+    elif mode == "invalid-context":
+        changes["context"] = None
+
+    elif mode == "missing-claim":
+        connection.execute(
+            "DELETE FROM component_operation_claims "
+            "WHERE component_id = 'target'"
+        )
+
+    elif mode == "wrong-policy":
+        changes["context"] = replace(
+            _lifecycle_context(record),
+            policy_version="wrong-policy",
+        )
+
+    elif mode == "wrong-run":
+        changes["expected_verification_run_id"] = "wrong-run"
+
+    elif mode == "wrong-configuration":
+        changes["expected_configuration_digest"] = "e" * 64
+
+    elif mode == "invalid-run":
+        changes["expected_verification_run_id"] = "invalid" + chr(0)
+
+    elif mode == "invalid-configuration":
+        changes["expected_configuration_digest"] = "invalid-digest"
+
+    before = _evidence_persistence_inventory(connection)
+
+    if mode != "no-transaction":
+        connection.execute("BEGIN IMMEDIATE")
+
+    if mode in (
+        "no-transaction",
+        "foreign-keys-disabled",
+    ):
+        exception = RuntimeError
+
+    elif mode in (
+        "stale-record",
+        "stale-sequence",
+        "missing-claim",
+        "wrong-run",
+        "missing-evidence",
+    ):
+        exception = PermissionError
+
+    else:
+        exception = ValueError
+
+    changes_before = connection.total_changes
+
+    with pytest.raises(exception):
+        _validate_current_evidence(
+            store, connection, record, **changes
+        )
+
+    assert connection.total_changes == changes_before
+
+    assert _evidence_persistence_inventory(connection) == before
+
+    if mode != "no-transaction":
+        assert connection.in_transaction
+        connection.rollback()
+
+    if mode == "foreign-keys-disabled":
+        connection.execute("PRAGMA foreign_keys = ON")
+
+    _assert_database_integrity(connection)
+
+
+@pytest.mark.parametrize("mode", [
+    "target-generation",
+    "active-generation",
+    "strategy-generation",
+    "strategy-identity",
+    "strategy-configuration",
+    "target-status",
+    "active-status",
+    "active-configuration",
+])
+def test_current_evidence_rejects_durable_baseline_drift(
+    database, mode
+):
+    connection, store, record = (
+        _prepare_evidence_persistence_fixture(database)
+    )
+
+    evidence = _verification_evidence_fixture(record)
+
+    _commit_retrieval_evidence(
+        connection, store, record, evidence
+    )
+
+    if mode == "target-generation":
+        connection.execute(
+            "UPDATE security_components "
+            "SET component_generation = component_generation + 1 "
+            "WHERE component_id = 'target'"
+        )
+
+    elif mode == "active-generation":
+        connection.execute(
+            "UPDATE security_components "
+            "SET component_generation = component_generation + 1 "
+            "WHERE component_id = 'active'"
+        )
+
+    elif mode == "strategy-generation":
+        connection.execute(
+            "UPDATE defensive_strategy_revisions "
+            "SET strategy_generation = strategy_generation + 1"
+        )
+
+    elif mode == "strategy-identity":
+        connection.execute(
+            "UPDATE defensive_strategy_revisions "
+            "SET active_strategy_id = 'changed-strategy', "
+            "strategy_generation = strategy_generation + 1"
+        )
+
+    elif mode == "strategy-configuration":
+        connection.execute(
+            "UPDATE defensive_strategy_revisions "
+            "SET configuration_digest = ?, "
+            "strategy_generation = strategy_generation + 1",
+            ("b" * 64,),
+        )
+
+    elif mode == "target-status":
+        connection.execute(
+            "UPDATE security_components "
+            "SET status = 'compromised' "
+            "WHERE component_id = 'target'"
+        )
+
+    elif mode == "active-status":
+        connection.execute(
+            "UPDATE security_components "
+            "SET status = 'degraded' "
+            "WHERE component_id = 'active'"
+        )
+
+    else:
+        connection.execute(
+            "UPDATE security_components "
+            "SET config_verified = 0 "
+            "WHERE component_id = 'active'"
+        )
+
+    before = _evidence_persistence_inventory(connection)
+
+    connection.execute("BEGIN IMMEDIATE")
+
+    with pytest.raises(
+        PermissionError, match="baseline mismatch"
+    ):
+        _validate_current_evidence(
+            store, connection, record
+        )
+
+    assert connection.in_transaction
+    assert _evidence_persistence_inventory(connection) == before
+
+    connection.commit()
+
+    # Historical retrieval remains available after current drift.
+    assert store.get_verification_evidence(
+        record.remediation_id
+    ) == (evidence,)
+
+    assert _evidence_persistence_inventory(connection) == before
+
+    _assert_database_integrity(connection)
+
+
+@pytest.mark.parametrize("mode", [
+    "expired",
+    "future",
+    "before-current-interval",
+])
+def test_current_evidence_rejects_invalid_time_window(
+    database, mode
+):
+    from datetime import datetime, timedelta, timezone
+
+    connection, store, record = (
+        _prepare_evidence_persistence_fixture(database)
+    )
+
+    timestamp = datetime.now(timezone.utc)
+
+    if mode == "expired":
+        verified_at = record.updated_at
+        expires_at = record.updated_at + timedelta(microseconds=1)
+
+    elif mode == "future":
+        verified_at = timestamp + timedelta(minutes=1)
+        expires_at = timestamp + timedelta(minutes=10)
+
+    else:
+        verified_at = record.created_at
+        expires_at = timestamp + timedelta(minutes=10)
+
+        assert verified_at < record.updated_at
+
+    evidence = _verification_evidence_fixture(
+        record,
+        verified_at=verified_at,
+        expires_at=expires_at,
+    )
+
+    # Raw insertion is confined to the isolated regression fixture.
+    connection.execute("BEGIN IMMEDIATE")
+
+    _insert_historical_evidence_fixture(
+        connection, evidence
+    )
+
+    connection.commit()
+
+    before = _evidence_persistence_inventory(connection)
+
+    connection.execute("BEGIN IMMEDIATE")
+
+    with pytest.raises(
+        PermissionError,
+        match="current verification interval",
+    ):
+        _validate_current_evidence(
+            store, connection, record
+        )
+
+    assert connection.in_transaction
+    assert _evidence_persistence_inventory(connection) == before
+
+    connection.rollback()
+
+    assert store.get_verification_evidence(
+        record.remediation_id
+    ) == (evidence,)
+
+    _assert_database_integrity(connection)
+
+
+@pytest.mark.parametrize("outcome", ["FAILED", "INCONCLUSIVE"])
+def test_current_evidence_rejects_unsuccessful_outcomes(
+    database, outcome
+):
+    from backend.app.models.acrr_models import VerificationOutcome
+
+    connection, store, record = (
+        _prepare_evidence_persistence_fixture(database)
+    )
+
+    evidence = _verification_evidence_fixture(
+        record, result=VerificationOutcome(outcome)
+    )
+
+    _commit_retrieval_evidence(
+        connection, store, record, evidence
+    )
+
+    before = _evidence_persistence_inventory(connection)
+
+    connection.execute("BEGIN IMMEDIATE")
+
+    with pytest.raises(
+        PermissionError, match="not successful"
+    ):
+        _validate_current_evidence(
+            store, connection, record
+        )
+
+    assert connection.in_transaction
+    assert _evidence_persistence_inventory(connection) == before
+
+    connection.commit()
+
+    assert store.get_verification_evidence(
+        record.remediation_id
+    ) == (evidence,)
+
+    _assert_database_integrity(connection)
+
+
+@pytest.mark.parametrize("outcome", ["reconciliation", "failure"])
+def test_current_evidence_rejects_closed_verification_interval(
+    database, outcome
+):
+    connection, store, record = (
+        _prepare_evidence_persistence_fixture(database)
+    )
+
+    evidence = _verification_evidence_fixture(record)
+
+    _commit_retrieval_evidence(
+        connection, store, record, evidence
+    )
+
+    connection.execute("BEGIN IMMEDIATE")
+
+    if outcome == "reconciliation":
+        updated = _persist_uncertainty(
+            store, connection, record, sequence=5
+        )
+    else:
+        updated = _persist_failure(
+            store, connection, record, sequence=5
+        )
+
+    connection.commit()
+
+    before = _evidence_persistence_inventory(connection)
+
+    connection.execute("BEGIN IMMEDIATE")
+
+    with pytest.raises(
+        PermissionError, match="VERIFYING state"
+    ):
+        _validate_current_evidence(
+            store,
+            connection,
+            updated,
+            expected_sequence=6,
+        )
+
+    assert connection.in_transaction
+    assert _evidence_persistence_inventory(connection) == before
+
+    connection.rollback()
+
+    assert store.get_verification_evidence(
+        record.remediation_id
+    ) == (evidence,)
+
+    _assert_database_integrity(connection)
+
+
+def test_current_evidence_does_not_aggregate_unrelated_runs(database):
+    from backend.app.models.acrr_models import VerificationType
+
+    connection, store, record = (
+        _prepare_evidence_persistence_fixture(database)
+    )
+
+    first = _verification_evidence_fixture(record)
+
+    second = _verification_evidence_fixture(
+        record,
+        verification_id="verification-second-run",
+        verification_run_id="verification-run-2",
+        verification_type=VerificationType.SOFTWARE_INTEGRITY,
+    )
+
+    _commit_retrieval_evidence(
+        connection, store, record, first
+    )
+
+    _commit_retrieval_evidence(
+        connection,
+        store,
+        record,
+        second,
+        expected_verification_run_id="verification-run-2",
+    )
+
+    before = _evidence_persistence_inventory(connection)
+
+    connection.execute("BEGIN IMMEDIATE")
+
+    assert _validate_current_evidence(
+        store, connection, record
+    ) == (first,)
+
+    assert _validate_current_evidence(
+        store,
+        connection,
+        record,
+        expected_verification_run_id="verification-run-2",
+    ) == (second,)
+
+    assert connection.in_transaction
+    assert _evidence_persistence_inventory(connection) == before
+
+    connection.commit()
+
+    assert len(store.get_verification_evidence(
+        record.remediation_id
+    )) == 2
+
+    _assert_database_integrity(connection)
+
+
+# ============================================================
+# STEP 6D.3: COMPLETE VERIFICATION-RUN VALIDATION
+# ============================================================
+
+def _validate_complete_run(
+    store, connection, record, **changes
+):
+    arguments = {
+        "expected_record": record,
+        "expected_sequence": 5,
+        "context": _lifecycle_context(record),
+        "expected_verification_run_id": "verification-run-1",
+        "expected_configuration_digest": "c" * 64,
+    }
+
+    arguments.update(changes)
+
+    return store._validate_complete_verification_run(
+        connection, **arguments
+    )
+
+
+def _complete_run_evidence_fixture(
+    connection,
+    store,
+    record,
+    *,
+    missing_category=None,
+    split_run=False,
+    unsuccessful_outcome=None,
+    wrong_configuration=False,
+    expired=False,
+):
+    from datetime import timedelta
+    from backend.app.models.acrr_models import (
+        VerificationType,
+        VerificationOutcome,
+    )
+
+    evidence_records = []
+
+    for index, category in enumerate(VerificationType):
+        if category.value == missing_category:
+            continue
+
+        changes = {
+            "verification_id": f"complete-verification-{index}",
+            "verification_type": category,
+        }
+
+        if split_run and index >= 3:
+            changes["verification_run_id"] = "verification-run-2"
+
+        if index == 0:
+            if unsuccessful_outcome is not None:
+                changes["result"] = VerificationOutcome(
+                    unsuccessful_outcome
+                )
+
+            if wrong_configuration:
+                changes["configuration_digest"] = "e" * 64
+
+            if expired:
+                changes["verified_at"] = record.updated_at
+                changes["expires_at"] = (
+                    record.updated_at + timedelta(microseconds=1)
+                )
+
+        evidence = _verification_evidence_fixture(
+            record, **changes
+        )
+
+        if expired and index == 0:
+            # Historical raw insertion is confined to this
+            # isolated regression fixture.
+            connection.execute("BEGIN IMMEDIATE")
+
+            try:
+                _insert_historical_evidence_fixture(
+                    connection, evidence
+                )
+                connection.commit()
+
+            except BaseException:
+                connection.rollback()
+                raise
+
+        else:
+            _commit_retrieval_evidence(
+                connection,
+                store,
+                record,
+                evidence,
+                expected_verification_run_id=(
+                    evidence.verification_run_id
+                ),
+                expected_configuration_digest=(
+                    evidence.configuration_digest
+                ),
+            )
+
+        evidence_records.append(evidence)
+
+    return tuple(evidence_records)
+
+
+def _assert_complete_run_rejected_without_mutation(
+    connection,
+    store,
+    record,
+    *,
+    exception,
+    match,
+    **changes,
+):
+    before = _evidence_persistence_inventory(connection)
+
+    connection.execute("BEGIN IMMEDIATE")
+
+    try:
+        total_changes = connection.total_changes
+
+        with pytest.raises(exception, match=match):
+            _validate_complete_run(
+                store, connection, record, **changes
+            )
+
+        assert connection.in_transaction
+        assert connection.total_changes == total_changes
+
+        assert (
+            _evidence_persistence_inventory(connection)
+            == before
+        )
+
+        connection.commit()
+
+    except BaseException:
+        connection.rollback()
+        raise
+
+    assert _evidence_persistence_inventory(connection) == before
+
+    assert store.get_remediation_record(
+        record.remediation_id
+    ) == record
+
+    assert store.get_operation_restrictions("target") == {
+        "target",
+    }
+
+    _assert_database_integrity(connection)
+
+
+def test_complete_verification_run_success(database):
+    from backend.app.models.acrr_models import (
+        VerificationType,
+        VerificationOutcome,
+    )
+
+    connection, store, record = (
+        _prepare_evidence_persistence_fixture(database)
+    )
+
+    expected = _complete_run_evidence_fixture(
+        connection, store, record
+    )
+
+    before = _evidence_persistence_inventory(connection)
+
+    connection.execute("BEGIN IMMEDIATE")
+
+    total_changes = connection.total_changes
+
+    evidence = _validate_complete_run(
+        store, connection, record
+    )
+
+    assert type(evidence) is tuple
+    assert len(evidence) == 6
+
+    assert {
+        item.verification_type for item in evidence
+    } == set(VerificationType)
+
+    assert {
+        item.verification_id for item in evidence
+    } == {
+        item.verification_id for item in expected
+    }
+
+    assert all(
+        item.result is VerificationOutcome.PASSED
+        for item in evidence
+    )
+
+    assert evidence == store._read_validated_verification_evidence(
+        connection,
+        record.remediation_id,
+        verification_run_id="verification-run-1",
+    )
+
+    assert connection.in_transaction
+    assert connection.total_changes == total_changes
+
+    assert _evidence_persistence_inventory(connection) == before
+
+    connection.commit()
+
+    reopened = _ownership_store(connection)
+
+    assert reopened.get_verification_evidence(
+        record.remediation_id
+    ) == evidence
+
+    assert reopened.get_remediation_record(
+        record.remediation_id
+    ) == record
+
+    assert reopened.get_operation_restrictions("target") == {
+        "target",
+    }
+
+    assert _evidence_persistence_inventory(connection) == before
+
+    _assert_database_integrity(connection)
+
+
+@pytest.mark.parametrize("missing_category", [
+    "CONFIGURATION_INTEGRITY",
+    "SOFTWARE_INTEGRITY",
+    "CREDENTIAL_SECURITY",
+    "ISOLATION_VERIFICATION",
+    "FUNCTIONAL_HEALTH",
+    "SECURITY_ASSESSMENT",
+])
+def test_complete_run_rejects_missing_category(
+    database, missing_category
+):
+    connection, store, record = (
+        _prepare_evidence_persistence_fixture(database)
+    )
+
+    evidence = _complete_run_evidence_fixture(
+        connection,
+        store,
+        record,
+        missing_category=missing_category,
+    )
+
+    assert len(evidence) == 5
+
+    # Existing per-record metadata validation must remain
+    # functional independently of the completeness gate.
+    connection.execute("BEGIN IMMEDIATE")
+
+    assert len(_validate_current_evidence(
+        store, connection, record
+    )) == 5
+
+    connection.commit()
+
+    _assert_complete_run_rejected_without_mutation(
+        connection,
+        store,
+        record,
+        exception=PermissionError,
+        match="incomplete or inconsistent",
+    )
+
+    assert len(store.get_verification_evidence(
+        record.remediation_id
+    )) == 5
+
+
+def test_complete_run_rejects_cross_run_aggregation(database):
+    connection, store, record = (
+        _prepare_evidence_persistence_fixture(database)
+    )
+
+    evidence = _complete_run_evidence_fixture(
+        connection,
+        store,
+        record,
+        split_run=True,
+    )
+
+    assert len(evidence) == 6
+
+    assert len(store.get_verification_evidence(
+        record.remediation_id,
+        verification_run_id="verification-run-1",
+    )) == 3
+
+    assert len(store.get_verification_evidence(
+        record.remediation_id,
+        verification_run_id="verification-run-2",
+    )) == 3
+
+    for run_id in (
+        "verification-run-1",
+        "verification-run-2",
+    ):
+        _assert_complete_run_rejected_without_mutation(
+            connection,
+            store,
+            record,
+            exception=PermissionError,
+            match="incomplete or inconsistent",
+            expected_verification_run_id=run_id,
+        )
+
+    assert len(store.get_verification_evidence(
+        record.remediation_id
+    )) == 6
+
+
+@pytest.mark.parametrize(
+    "outcome", ["FAILED", "INCONCLUSIVE"]
+)
+def test_complete_run_rejects_unsuccessful_category(
+    database, outcome
+):
+    connection, store, record = (
+        _prepare_evidence_persistence_fixture(database)
+    )
+
+    evidence = _complete_run_evidence_fixture(
+        connection,
+        store,
+        record,
+        unsuccessful_outcome=outcome,
+    )
+
+    assert len(evidence) == 6
+
+    _assert_complete_run_rejected_without_mutation(
+        connection,
+        store,
+        record,
+        exception=PermissionError,
+        match="not successful",
+    )
+
+    assert len(store.get_verification_evidence(
+        record.remediation_id
+    )) == 6
+
+
+def test_complete_run_rejects_configuration_mismatch(database):
+    connection, store, record = (
+        _prepare_evidence_persistence_fixture(database)
+    )
+
+    evidence = _complete_run_evidence_fixture(
+        connection,
+        store,
+        record,
+        wrong_configuration=True,
+    )
+
+    assert len(evidence) == 6
+
+    _assert_complete_run_rejected_without_mutation(
+        connection,
+        store,
+        record,
+        exception=ValueError,
+        match="configuration_digest mismatch",
+    )
+
+    assert len(store.get_verification_evidence(
+        record.remediation_id
+    )) == 6
+
+
+def test_complete_run_rejects_expired_category(database):
+    connection, store, record = (
+        _prepare_evidence_persistence_fixture(database)
+    )
+
+    evidence = _complete_run_evidence_fixture(
+        connection,
+        store,
+        record,
+        expired=True,
+    )
+
+    assert len(evidence) == 6
+
+    _assert_complete_run_rejected_without_mutation(
+        connection,
+        store,
+        record,
+        exception=PermissionError,
+        match="current verification interval",
+    )
+
+    assert len(store.get_verification_evidence(
+        record.remediation_id
+    )) == 6
+
+
+# ============================================================
+# STEP 6E: PERMANENT SECURITY AND TRANSACTION REGRESSION
+# ============================================================
+
+@pytest.mark.parametrize("mode", [
+    "exact-duplicate",
+    "category-conflict",
+    "independent-category",
+])
+def test_evidence_concurrent_submission_security(database, mode):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Barrier
+    from backend.app.models.acrr_models import VerificationType
+
+    connection, store, record = (
+        _prepare_evidence_persistence_fixture(database)
+    )
+
+    first = _verification_evidence_fixture(record)
+
+    if mode == "exact-duplicate":
+        second = first
+
+    elif mode == "category-conflict":
+        second = _verification_evidence_fixture(
+            record,
+            verification_id="conflicting-verification",
+            evidence_digest="e" * 64,
+        )
+
+    else:
+        second = _verification_evidence_fixture(
+            record,
+            verification_id="independent-verification",
+            verification_type=VerificationType.SOFTWARE_INTEGRITY,
+        )
+
+    before = _evidence_persistence_inventory(connection)
+
+    barrier = Barrier(2)
+
+    def submit(evidence):
+        worker_connection = store._connect()
+
+        try:
+            barrier.wait(timeout=10)
+
+            worker_connection.execute("BEGIN IMMEDIATE")
+
+            try:
+                persisted = _persist_evidence(
+                    store,
+                    worker_connection,
+                    record,
+                    evidence,
+                )
+
+                worker_connection.commit()
+
+                return "committed", persisted
+
+            except PermissionError as exc:
+                worker_connection.rollback()
+
+                assert "already exists" in str(exc)
+
+                return "rejected", evidence
+
+        finally:
+            worker_connection.close()
+
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        futures = [
+            executor.submit(submit, first),
+            executor.submit(submit, second),
+        ]
+
+        results = [
+            future.result(timeout=30)
+            for future in futures
+        ]
+
+    committed = [
+        evidence for status, evidence in results
+        if status == "committed"
+    ]
+
+    rejected = [
+        evidence for status, evidence in results
+        if status == "rejected"
+    ]
+
+    if mode == "independent-category":
+        assert len(committed) == 2
+        assert len(rejected) == 0
+
+    else:
+        assert len(committed) == 1
+        assert len(rejected) == 1
+
+    durable = store.get_verification_evidence(
+        record.remediation_id
+    )
+
+    assert len(durable) == len(committed)
+
+    assert {
+        evidence.verification_id for evidence in durable
+    } == {
+        evidence.verification_id for evidence in committed
+    }
+
+    assert all(
+        evidence in durable
+        for evidence in committed
+    )
+
+    after = _evidence_persistence_inventory(connection)
+
+    assert len(
+        after["remediation_verification_evidence"]
+    ) == len(committed)
+
+    for table in before:
+        if table != "remediation_verification_evidence":
+            assert after[table] == before[table], table
+
+    assert store.get_remediation_record(
+        record.remediation_id
+    ) == record
+
+    assert store.get_operation_restrictions("target") == {
+        "target",
+    }
+
+    _assert_database_integrity(connection)
+
+
+def test_evidence_rollback_and_reader_isolation(database):
+    connection, store, record = (
+        _prepare_evidence_persistence_fixture(database)
+    )
+
+    evidence = _verification_evidence_fixture(record)
+
+    before = _evidence_persistence_inventory(connection)
+
+    connection.execute("BEGIN IMMEDIATE")
+
+    assert _persist_evidence(
+        store,
+        connection,
+        record,
+        evidence,
+    ) == evidence
+
+    assert store._read_validated_verification_evidence(
+        connection,
+        record.remediation_id,
+    ) == (evidence,)
+
+    # Independent database connection must not observe
+    # the caller's uncommitted evidence.
+    assert store.get_verification_evidence(
+        record.remediation_id
+    ) == ()
+
+    assert connection.in_transaction
+
+    connection.rollback()
+
+    assert store.get_verification_evidence(
+        record.remediation_id
+    ) == ()
+
+    assert _evidence_persistence_inventory(connection) == before
+
+    # A rolled-back identity must remain available for a
+    # subsequent legitimate submission.
+    assert _commit_retrieval_evidence(
+        connection, store, record, evidence
+    ) == evidence
+
+    assert store.get_verification_evidence(
+        record.remediation_id
+    ) == (evidence,)
+
+    after = _evidence_persistence_inventory(connection)
+
+    for table in before:
+        if table != "remediation_verification_evidence":
+            assert after[table] == before[table], table
+
+    _assert_database_integrity(connection)
+
+
+@pytest.mark.parametrize("mode", [
+    "lifecycle-closure",
+    "generation-drift",
+])
+def test_evidence_serialized_security_state_change(database, mode):
+    import sqlite3
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Event
+
+    connection, store, record = (
+        _prepare_evidence_persistence_fixture(database)
+    )
+
+    existing = _verification_evidence_fixture(record)
+
+    _commit_retrieval_evidence(
+        connection, store, record, existing
+    )
+
+    from backend.app.models.acrr_models import VerificationType
+
+    pending = _verification_evidence_fixture(
+        record,
+        verification_id="pending-verification",
+        verification_type=VerificationType.SOFTWARE_INTEGRITY,
+    )
+
+    attempted = Event()
+    released = Event()
+
+    def submit_after_security_change():
+        worker = store._connect()
+
+        try:
+            worker.execute("PRAGMA busy_timeout = 0")
+
+            # The original connection deliberately owns the
+            # write transaction at this point.
+            with pytest.raises(sqlite3.OperationalError) as caught:
+                worker.execute("BEGIN IMMEDIATE")
+
+            assert (
+                caught.value.sqlite_errorcode & 255
+            ) == sqlite3.SQLITE_BUSY
+
+            assert not worker.in_transaction
+
+            attempted.set()
+
+            assert released.wait(timeout=15)
+
+            worker.execute("PRAGMA busy_timeout = 10000")
+
+            worker.execute("BEGIN IMMEDIATE")
+
+            try:
+                if mode == "lifecycle-closure":
+                    expected_message = "Stale remediation record"
+
+                else:
+                    expected_message = "baseline mismatch"
+
+                with pytest.raises(
+                    PermissionError,
+                    match=expected_message,
+                ):
+                    _persist_evidence(
+                        store,
+                        worker,
+                        record,
+                        pending,
+                    )
+
+                assert worker.in_transaction
+
+                worker.rollback()
+
+                return "rejected"
+
+            except BaseException:
+                worker.rollback()
+                raise
+
+        finally:
+            worker.close()
+
+    connection.execute("BEGIN IMMEDIATE")
+
+    with ThreadPoolExecutor(max_workers=1) as executor:
+        future = executor.submit(
+            submit_after_security_change
+        )
+
+        try:
+            assert attempted.wait(timeout=10)
+
+            if mode == "lifecycle-closure":
+                updated = _persist_failure(
+                    store,
+                    connection,
+                    record,
+                    sequence=5,
+                )
+
+                assert updated.state is RemediationState.FAILED
+
+            else:
+                connection.execute(
+                    "UPDATE security_components "
+                    "SET component_generation = "
+                    "component_generation + 1 "
+                    "WHERE component_id = 'target'"
+                )
+
+            connection.commit()
+
+        except BaseException:
+            connection.rollback()
+            raise
+
+        finally:
+            released.set()
+
+        assert future.result(timeout=30) == "rejected"
+
+    assert store.get_verification_evidence(
+        record.remediation_id
+    ) == (existing,)
+
+    assert pending not in store.get_verification_evidence(
+        record.remediation_id
+    )
+
+    if mode == "lifecycle-closure":
+        assert store.get_remediation_record(
+            record.remediation_id
+        ) == updated
+
+        assert store.get_operation_restrictions(
+            "target"
+        ) == set()
+
+    else:
+        assert store.get_remediation_record(
+            record.remediation_id
+        ) == record
+
+        assert store.get_operation_restrictions(
+            "target"
+        ) == {"target"}
+
+    before = _evidence_persistence_inventory(connection)
+
+    connection.execute("BEGIN IMMEDIATE")
+
+    with pytest.raises(PermissionError):
+        _validate_current_evidence(
+            store,
+            connection,
+            record,
+        )
+
+    connection.rollback()
+
+    assert _evidence_persistence_inventory(connection) == before
+
+    _assert_database_integrity(connection)
+
+
+@pytest.mark.parametrize("boundary", [
+    "current-validation",
+    "complete-run-validation",
+])
+def test_evidence_expiration_during_validation(
+    database, monkeypatch, boundary
+):
+    from datetime import datetime, timedelta, timezone
+    import backend.app.core.event_store as event_store_module
+
+    connection, store, record = (
+        _prepare_evidence_persistence_fixture(database)
+    )
+
+    evidence = _complete_run_evidence_fixture(
+        connection, store, record
+    )
+
+    earliest_expiry = min(
+        item.expires_at for item in evidence
+    )
+
+    valid_time = earliest_expiry - timedelta(
+        microseconds=1
+    )
+
+    assert all(
+        item.verified_at <= valid_time < item.expires_at
+        for item in evidence
+    )
+
+    if boundary == "current-validation":
+        times = [
+            valid_time,
+            earliest_expiry,
+        ]
+
+        expected_message = "expired during current validation"
+
+    else:
+        times = [
+            valid_time,
+            valid_time,
+            earliest_expiry,
+        ]
+
+        expected_message = "current verification interval"
+
+    calls = []
+
+    class ControlledClock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            assert tz is timezone.utc
+
+            index = len(calls)
+
+            assert index < len(times)
+
+            value = times[index]
+            calls.append(value)
+
+            return value
+
+    before = _evidence_persistence_inventory(connection)
+
+    connection.execute("BEGIN IMMEDIATE")
+
+    total_changes = connection.total_changes
+
+    with monkeypatch.context() as patch:
+        patch.setattr(
+            event_store_module,
+            "datetime",
+            ControlledClock,
+        )
+
+        with pytest.raises(
+            PermissionError,
+            match=expected_message,
+        ):
+            _validate_complete_run(
+                store,
+                connection,
+                record,
+            )
+
+    assert calls == times
+
+    assert connection.in_transaction
+
+    assert connection.total_changes == total_changes
+
+    assert _evidence_persistence_inventory(connection) == before
+
+    connection.commit()
+
+    assert _evidence_persistence_inventory(connection) == before
+
+    assert len(store.get_verification_evidence(
+        record.remediation_id
+    )) == 6
+
+    assert store.get_remediation_record(
+        record.remediation_id
+    ) == record
+
+    assert store.get_operation_restrictions("target") == {
+        "target",
+    }
+
+    _assert_database_integrity(connection)
+
+
+def test_complete_run_reopened_store_security(database):
+    connection, store, record = (
+        _prepare_evidence_persistence_fixture(database)
+    )
+
+    expected = _complete_run_evidence_fixture(
+        connection, store, record
+    )
+
+    before = _evidence_persistence_inventory(connection)
+
+    reopened = _ownership_store(connection)
+
+    assert reopened is not store
+
+    reopened_connection = reopened._connect()
+
+    try:
+        reopened_connection.execute("BEGIN IMMEDIATE")
+
+        total_changes = reopened_connection.total_changes
+
+        evidence = _validate_complete_run(
+            reopened,
+            reopened_connection,
+            record,
+        )
+
+        assert len(evidence) == 6
+
+        assert {
+            item.verification_id for item in evidence
+        } == {
+            item.verification_id for item in expected
+        }
+
+        assert all(item in evidence for item in expected)
+
+        assert reopened_connection.in_transaction
+
+        assert (
+            reopened_connection.total_changes
+            == total_changes
+        )
+
+        assert (
+            _evidence_persistence_inventory(reopened_connection)
+            == before
+        )
+
+        reopened_connection.commit()
+
+    except BaseException:
+        reopened_connection.rollback()
+        raise
+
+    finally:
+        reopened_connection.close()
+
+    assert reopened.get_remediation_record(
+        record.remediation_id
+    ) == record
+
+    assert reopened.get_operation_restrictions(
+        "target"
+    ) == {"target"}
+
+    assert reopened.get_verification_evidence(
+        record.remediation_id
+    ) == evidence
+
+    assert _evidence_persistence_inventory(connection) == before
+
+    _assert_database_integrity(connection)

@@ -2258,6 +2258,846 @@ class EventStore:
             )
             raise
 
+    def _persist_verification_evidence(
+        self,
+        connection,
+        *,
+        expected_record,
+        expected_sequence,
+        evidence,
+        context,
+        expected_verification_run_id,
+        expected_configuration_digest,
+    ):
+        """Persist structurally validated verification evidence.
+
+        The caller must own a BEGIN IMMEDIATE transaction and
+        independently authenticate the verifier and evidence,
+        authorize submission, and establish the expected run,
+        configuration digest and applicable policy.
+
+        This private persistence primitive does not authenticate
+        attestations or verify the underlying evidence contents.
+        It does not advance lifecycle state, grant authorization,
+        restore trust, release ownership or commit transactions.
+        """
+        from dataclasses import fields, replace
+        from backend.app.models.acrr_models import (
+            RemediationRecord,
+            RemediationState,
+            TrustVerificationResult,
+        )
+        from backend.app.core.trust_generation import (
+            validate_evidence_generation,
+            require_operational_generation_capacity,
+        )
+
+        if not connection.in_transaction:
+            raise RuntimeError(
+                "Active verification write transaction required."
+            )
+
+        if connection.execute(
+            "PRAGMA foreign_keys"
+        ).fetchone()[0] != 1:
+            raise RuntimeError("Foreign-key enforcement required.")
+
+        if type(expected_record) is not RemediationRecord:
+            raise ValueError("Expected a remediation record snapshot.")
+
+        if type(evidence) is not TrustVerificationResult:
+            raise ValueError("Expected a TrustVerificationResult.")
+
+        if (
+            type(expected_sequence) is not int
+            or not 1 <= expected_sequence <= (1 << 63) - 1
+        ):
+            raise ValueError("Invalid expected history sequence.")
+
+        # Revalidate the supplied immutable model and reject
+        # noncanonical text before crossing the SQLite boundary.
+        evidence = replace(evidence)
+
+        identifiers = (
+            "verification_id",
+            "verification_run_id",
+            "remediation_id",
+            "component_id",
+            "active_component_id",
+            "verifier_id",
+            "attestation_key_id",
+            "attestation",
+            "policy_version",
+        )
+
+        for name in identifiers:
+            value = getattr(evidence, name)
+
+            if (
+                type(value) is not str
+                or not value
+                or value != value.strip()
+                or chr(0) in value
+            ):
+                raise ValueError(
+                    f"Invalid evidence identifier: {name}."
+                )
+
+            value.encode("utf-8")
+
+        if (
+            type(evidence.details) is not str
+            or chr(0) in evidence.details
+        ):
+            raise ValueError("Invalid verification details.")
+
+        evidence.details.encode("utf-8")
+
+        for name in ("configuration_digest", "evidence_digest"):
+            if type(getattr(evidence, name)) is not str:
+                raise ValueError(
+                    f"Invalid evidence digest: {name}."
+                )
+
+        savepoint = "verification_evidence_" + uuid.uuid4().hex
+
+        connection.execute(f"SAVEPOINT {savepoint}")
+
+        try:
+            current, history = self._read_validated_remediation(
+                connection,
+                expected_record.remediation_id,
+            )
+
+            if current is None:
+                raise PermissionError("Remediation record is missing.")
+
+            if current != expected_record:
+                raise PermissionError("Stale remediation record.")
+
+            if len(history) != expected_sequence:
+                raise PermissionError("Stale remediation history sequence.")
+
+            if current.state is not RemediationState.VERIFYING:
+                raise PermissionError(
+                    "Evidence persistence requires VERIFYING state."
+                )
+
+            validate_evidence_generation(
+                current,
+                evidence,
+                context,
+                expected_verification_run_id=(
+                    expected_verification_run_id
+                ),
+                expected_configuration_digest=(
+                    expected_configuration_digest
+                ),
+            )
+
+            require_operational_generation_capacity(context)
+
+            require_operation_claims(
+                connection, "ACRR", current.remediation_id
+            )
+
+            self._validate_acrr_preparation_baseline(
+                connection, current, context
+            )
+
+            timestamp = datetime.now(timezone.utc)
+
+            if timestamp < current.updated_at:
+                raise RuntimeError(
+                    "Verification transaction clock regression."
+                )
+
+            if not (
+                current.updated_at
+                <= evidence.verified_at
+                <= timestamp
+                < evidence.expires_at
+            ):
+                raise PermissionError(
+                    "Evidence is outside its permitted time window."
+                )
+
+            table = "remediation_verification_evidence"
+
+            duplicate = connection.execute(
+                f"""
+                SELECT 1 FROM {table}
+                WHERE verification_id = ?
+                OR (
+                    remediation_id = ?
+                    AND verification_run_id = ?
+                    AND verification_type = ?
+                )
+                """,
+                (
+                    evidence.verification_id,
+                    evidence.remediation_id,
+                    evidence.verification_run_id,
+                    evidence.verification_type.value,
+                ),
+            ).fetchone()
+
+            if duplicate is not None:
+                raise PermissionError(
+                    "Verification evidence already exists."
+                )
+
+            # Preserve every existing evidence record and all
+            # operation state owned by this persistence boundary.
+            def protected_snapshot():
+                tables = (
+                    "security_components",
+                    "recovery_journal",
+                    "remediation_journal",
+                    "remediation_state_history",
+                    "component_operation_claims",
+                    "defensive_strategy_revisions",
+                    "remediation_approvals",
+                )
+
+                return {
+                    name: tuple(sorted(
+                        (
+                            tuple(row)
+                            for row in connection.execute(
+                                f"SELECT * FROM {name}"
+                            )
+                        ),
+                        key=repr,
+                    ))
+                    for name in tables
+                }
+
+            def existing_evidence_snapshot():
+                return tuple(
+                    tuple(row)
+                    for row in connection.execute(
+                        f"""
+                        SELECT * FROM {table}
+                        WHERE verification_id != ?
+                        ORDER BY verification_id
+                        """,
+                        (evidence.verification_id,),
+                    )
+                )
+
+            protected_before = protected_snapshot()
+            existing_before = existing_evidence_snapshot()
+
+            values = {
+                field.name: getattr(evidence, field.name)
+                for field in fields(TrustVerificationResult)
+            }
+
+            values["verification_type"] = evidence.verification_type.value
+            values["result"] = evidence.result.value
+            values["verified_at"] = evidence.verified_at.isoformat()
+            values["expires_at"] = evidence.expires_at.isoformat()
+
+            columns = ", ".join(values)
+            placeholders = ", ".join("?" for _ in values)
+
+            cursor = connection.execute(
+                f"INSERT INTO {table} ({columns}) "
+                f"VALUES ({placeholders})",
+                tuple(values.values()),
+            )
+
+            if cursor.rowcount != 1:
+                raise RuntimeError(
+                    "Verification evidence insertion failed."
+                )
+
+            persisted = connection.execute(
+                f"SELECT * FROM {table} WHERE verification_id = ?",
+                (evidence.verification_id,),
+            ).fetchone()
+
+            if persisted is None or dict(persisted) != values:
+                raise RuntimeError(
+                    "Verification evidence readback mismatch."
+                )
+
+            persisted_record, persisted_history = (
+                self._read_validated_remediation(
+                    connection, current.remediation_id
+                )
+            )
+
+            if (
+                persisted_record != current
+                or persisted_history != history
+            ):
+                raise RuntimeError(
+                    "Remediation changed during evidence persistence."
+                )
+
+            require_operation_claims(
+                connection, "ACRR", current.remediation_id
+            )
+
+            self._validate_acrr_preparation_baseline(
+                connection, current, context
+            )
+
+            if protected_snapshot() != protected_before:
+                raise RuntimeError(
+                    "Protected state changed during evidence persistence."
+                )
+
+            if existing_evidence_snapshot() != existing_before:
+                raise RuntimeError(
+                    "Existing verification evidence changed."
+                )
+
+            if datetime.now(timezone.utc) >= evidence.expires_at:
+                raise PermissionError(
+                    "Evidence expired during persistence."
+                )
+
+            connection.execute(f"RELEASE SAVEPOINT {savepoint}")
+
+            return evidence
+
+        except BaseException:
+            connection.execute(
+                f"ROLLBACK TO SAVEPOINT {savepoint}"
+            )
+            connection.execute(
+                f"RELEASE SAVEPOINT {savepoint}"
+            )
+            raise
+
+    def _read_validated_verification_evidence(
+        self,
+        connection,
+        remediation_id,
+        *,
+        verification_run_id=None,
+    ):
+        """Read historical evidence inside a caller transaction.
+
+        This method validates structural integrity and historical
+        remediation bindings. It does not establish current
+        evidence eligibility, authenticate attestations, or
+        authorize any operational security action.
+
+        Expired and unsuccessful evidence remains retrievable.
+        """
+        from backend.app.models.acrr_models import (
+            TrustVerificationResult,
+            VerificationType,
+            VerificationOutcome,
+        )
+
+        def validate_identifier(value):
+            if (
+                type(value) is not str
+                or not value
+                or value != value.strip()
+                or chr(0) in value
+            ):
+                raise ValueError("Invalid verification retrieval identity.")
+
+            value.encode("utf-8")
+
+        validate_identifier(remediation_id)
+
+        if verification_run_id is not None:
+            validate_identifier(verification_run_id)
+
+        if not connection.in_transaction:
+            raise RuntimeError(
+                "Active verification read transaction required."
+            )
+
+        record, _ = self._read_validated_remediation(
+            connection, remediation_id
+        )
+
+        rows = connection.execute(
+            """
+            SELECT * FROM remediation_verification_evidence
+            WHERE remediation_id = ?
+            ORDER BY verification_run_id,
+                     verification_type,
+                     verification_id
+            """,
+            (remediation_id,),
+        ).fetchall()
+
+        if record is None:
+            if rows:
+                raise RuntimeError(
+                    "Verification evidence has no parent remediation."
+                )
+
+            return ()
+
+        def timestamp(value):
+            if type(value) is not str:
+                raise ValueError("Invalid persisted evidence timestamp.")
+
+            parsed = datetime.fromisoformat(value)
+
+            if (
+                parsed.tzinfo is None
+                or parsed.utcoffset()
+                != timezone.utc.utcoffset(parsed)
+            ):
+                raise ValueError("Expected UTC evidence timestamp.")
+
+            return parsed
+
+        identifiers = (
+            "verification_id",
+            "verification_run_id",
+            "remediation_id",
+            "component_id",
+            "active_component_id",
+            "verifier_id",
+            "attestation_key_id",
+            "attestation",
+            "policy_version",
+        )
+
+        binding_fields = (
+            "remediation_id",
+            "component_id",
+            "active_component_id",
+            "component_generation",
+            "active_component_generation",
+            "strategy_generation",
+            "policy_version",
+        )
+
+        validated = []
+        seen_ids = set()
+        seen_categories = set()
+
+        try:
+            for row in rows:
+                fields = dict(row)
+
+                for name in identifiers:
+                    validate_identifier(fields[name])
+
+                if (
+                    type(fields["details"]) is not str
+                    or chr(0) in fields["details"]
+                ):
+                    raise ValueError("Invalid persisted evidence details.")
+
+                fields["details"].encode("utf-8")
+
+                for name in (
+                    "configuration_digest",
+                    "evidence_digest",
+                ):
+                    if type(fields[name]) is not str:
+                        raise ValueError("Invalid persisted evidence digest.")
+
+                fields["verification_type"] = VerificationType(
+                    fields["verification_type"]
+                )
+
+                fields["result"] = VerificationOutcome(
+                    fields["result"]
+                )
+
+                fields["verified_at"] = timestamp(
+                    fields["verified_at"]
+                )
+
+                fields["expires_at"] = timestamp(
+                    fields["expires_at"]
+                )
+
+                evidence = TrustVerificationResult(**fields)
+
+                for name in binding_fields:
+                    if getattr(evidence, name) != getattr(record, name):
+                        raise ValueError(
+                            f"Historical evidence binding mismatch: {name}."
+                        )
+
+                if evidence.verified_at < record.created_at:
+                    raise ValueError(
+                        "Evidence predates its remediation operation."
+                    )
+
+                category_key = (
+                    evidence.verification_run_id,
+                    evidence.verification_type,
+                )
+
+                if (
+                    evidence.verification_id in seen_ids
+                    or category_key in seen_categories
+                ):
+                    raise ValueError("Duplicate durable evidence identity.")
+
+                seen_ids.add(evidence.verification_id)
+                seen_categories.add(category_key)
+
+                if (
+                    verification_run_id is None
+                    or evidence.verification_run_id
+                    == verification_run_id
+                ):
+                    validated.append(evidence)
+
+            return tuple(validated)
+
+        except (
+            TypeError,
+            ValueError,
+            KeyError,
+            OverflowError,
+        ) as exc:
+            raise RuntimeError(
+                "Invalid durable verification evidence."
+            ) from exc
+
+    def get_verification_evidence(
+        self,
+        remediation_id,
+        *,
+        verification_run_id=None,
+    ):
+        """Return detached, structurally validated historical evidence.
+
+        The returned tuple is not an authorization or an assertion
+        that any result is currently eligible for reintegration.
+        """
+        connection = self._connect()
+
+        try:
+            connection.execute("BEGIN")
+
+            evidence = self._read_validated_verification_evidence(
+                connection,
+                remediation_id,
+                verification_run_id=verification_run_id,
+            )
+
+            connection.commit()
+
+            return evidence
+
+        except BaseException:
+            connection.rollback()
+            raise
+
+        finally:
+            connection.close()
+
+    def _validate_current_verification_evidence(
+        self,
+        connection,
+        *,
+        expected_record,
+        expected_sequence,
+        context,
+        expected_verification_run_id,
+        expected_configuration_digest,
+    ):
+        """Validate current evidence metadata in a caller transaction.
+
+        The caller must establish authoritative policy, configuration
+        and verification-run expectations independently.
+
+        This method does not authenticate attestations, establish
+        verifier independence, require complete category coverage,
+        authorize approval or restore component trust.
+
+        A successful result is valid only for the checked transaction
+        snapshot and time. Operational callers must revalidate all
+        security conditions within the final authorization transaction.
+
+        The method never writes, commits or rolls back the caller
+        transaction.
+        """
+        from dataclasses import replace
+        from backend.app.models.acrr_models import (
+            RemediationRecord,
+            RemediationState,
+            VerificationOutcome,
+        )
+        from backend.app.core.trust_generation import (
+            TrustGenerationContext,
+            validate_remediation_generation,
+            validate_evidence_generation,
+            require_operational_generation_capacity,
+            _require_canonical_identifier,
+            _require_canonical_digest,
+        )
+
+        if not connection.in_transaction:
+            raise RuntimeError(
+                "Active evidence validation transaction required."
+            )
+
+        if connection.execute(
+            "PRAGMA foreign_keys"
+        ).fetchone()[0] != 1:
+            raise RuntimeError("Foreign-key enforcement required.")
+
+        if type(expected_record) is not RemediationRecord:
+            raise ValueError("Expected a remediation record snapshot.")
+
+        if type(context) is not TrustGenerationContext:
+            raise ValueError("Expected a TrustGenerationContext.")
+
+        if (
+            type(expected_sequence) is not int
+            or not 1 <= expected_sequence <= (1 << 63) - 1
+        ):
+            raise ValueError("Invalid expected history sequence.")
+
+        _require_canonical_identifier(
+            expected_verification_run_id,
+            "expected_verification_run_id",
+        )
+
+        _require_canonical_digest(
+            expected_configuration_digest,
+            "expected_configuration_digest",
+        )
+
+        # Revalidate immutable supplied snapshots before use.
+        expected_record = replace(expected_record)
+        context = replace(context)
+
+        current, history = self._read_validated_remediation(
+            connection, expected_record.remediation_id
+        )
+
+        if current is None:
+            raise PermissionError("Remediation record is missing.")
+
+        if current != expected_record:
+            raise PermissionError("Stale remediation record.")
+
+        if len(history) != expected_sequence:
+            raise PermissionError("Stale remediation history sequence.")
+
+        if current.state is not RemediationState.VERIFYING:
+            raise PermissionError(
+                "Current evidence validation requires VERIFYING state."
+            )
+
+        validate_remediation_generation(current, context)
+
+        require_operational_generation_capacity(context)
+
+        require_operation_claims(
+            connection, "ACRR", current.remediation_id
+        )
+
+        self._validate_acrr_preparation_baseline(
+            connection, current, context
+        )
+
+        evidence_records = (
+            self._read_validated_verification_evidence(
+                connection,
+                current.remediation_id,
+                verification_run_id=expected_verification_run_id,
+            )
+        )
+
+        if not evidence_records:
+            raise PermissionError(
+                "Expected verification run has no evidence."
+            )
+
+        assessment_time = datetime.now(timezone.utc)
+
+        if assessment_time < current.updated_at:
+            raise RuntimeError("Evidence validation clock regression.")
+
+        for evidence in evidence_records:
+            validate_evidence_generation(
+                current,
+                evidence,
+                context,
+                expected_verification_run_id=(
+                    expected_verification_run_id
+                ),
+                expected_configuration_digest=(
+                    expected_configuration_digest
+                ),
+            )
+
+            if not (
+                current.updated_at
+                <= evidence.verified_at
+                <= assessment_time
+                < evidence.expires_at
+            ):
+                raise PermissionError(
+                    "Evidence is outside the current verification interval."
+                )
+
+            if evidence.result is not VerificationOutcome.PASSED:
+                raise PermissionError(
+                    "Current verification evidence is not successful."
+                )
+
+        # Recheck durable operation bindings before returning.
+        persisted, persisted_history = (
+            self._read_validated_remediation(
+                connection, current.remediation_id
+            )
+        )
+
+        if persisted != current or persisted_history != history:
+            raise RuntimeError(
+                "Remediation changed during evidence validation."
+            )
+
+        require_operation_claims(
+            connection, "ACRR", current.remediation_id
+        )
+
+        self._validate_acrr_preparation_baseline(
+            connection, current, context
+        )
+
+        final_time = datetime.now(timezone.utc)
+
+        if final_time < assessment_time:
+            raise RuntimeError("Evidence validation clock regression.")
+
+        if any(
+            final_time >= evidence.expires_at
+            for evidence in evidence_records
+        ):
+            raise PermissionError(
+                "Evidence expired during current validation."
+            )
+
+        return evidence_records
+
+    def _validate_complete_verification_run(
+        self,
+        connection,
+        *,
+        expected_record,
+        expected_sequence,
+        context,
+        expected_verification_run_id,
+        expected_configuration_digest,
+    ):
+        """Validate complete current verification metadata.
+
+        All six prototype verification categories are mandatory.
+        Callers cannot reduce the required category set.
+
+        The caller must independently establish authoritative
+        policy, configuration and verification-run expectations,
+        authenticate attestations and establish verifier authority.
+
+        This method does not authorize approval, reintegration,
+        lifecycle progression or trust restoration.
+
+        It never writes, commits or rolls back the caller
+        transaction.
+        """
+        from backend.app.models.acrr_models import (
+            VerificationType,
+            VerificationOutcome,
+        )
+
+        required_categories = frozenset({
+            VerificationType.CONFIGURATION_INTEGRITY,
+            VerificationType.SOFTWARE_INTEGRITY,
+            VerificationType.CREDENTIAL_SECURITY,
+            VerificationType.ISOLATION_VERIFICATION,
+            VerificationType.FUNCTIONAL_HEALTH,
+            VerificationType.SECURITY_ASSESSMENT,
+        })
+
+        evidence_records = (
+            self._validate_current_verification_evidence(
+                connection,
+                expected_record=expected_record,
+                expected_sequence=expected_sequence,
+                context=context,
+                expected_verification_run_id=(
+                    expected_verification_run_id
+                ),
+                expected_configuration_digest=(
+                    expected_configuration_digest
+                ),
+            )
+        )
+
+        actual_categories = frozenset(
+            item.verification_type
+            for item in evidence_records
+        )
+
+        if (
+            len(evidence_records) != len(required_categories)
+            or actual_categories != required_categories
+        ):
+            raise PermissionError(
+                "Verification run is incomplete or inconsistent."
+            )
+
+        if len({
+            item.verification_id for item in evidence_records
+        }) != len(required_categories):
+            raise PermissionError(
+                "Duplicate verification evidence identity."
+            )
+
+        if any(
+            item.verification_run_id
+            != expected_verification_run_id
+            for item in evidence_records
+        ):
+            raise PermissionError(
+                "Verification run identity mismatch."
+            )
+
+        if any(
+            item.result is not VerificationOutcome.PASSED
+            for item in evidence_records
+        ):
+            raise PermissionError(
+                "Verification run contains unsuccessful evidence."
+            )
+
+        final_time = datetime.now(timezone.utc)
+
+        if final_time < expected_record.updated_at:
+            raise RuntimeError(
+                "Verification completeness clock regression."
+            )
+
+        if any(
+            not (
+                expected_record.updated_at
+                <= item.verified_at
+                <= final_time
+                < item.expires_at
+            )
+            for item in evidence_records
+        ):
+            raise PermissionError(
+                "Evidence is outside the current verification interval."
+            )
+
+        return evidence_records
+
     def get_operation_restrictions(self, *component_ids):
         """Return components restricted by durable operation ownership."""
         connection = self._connect()
