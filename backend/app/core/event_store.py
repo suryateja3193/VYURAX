@@ -1274,6 +1274,990 @@ class EventStore:
             finally:
                 connection.close()
 
+    @staticmethod
+    def _read_validated_remediation(connection, remediation_id):
+        """Read and validate a journal and its complete history.
+
+        This is a read-only persistence contract. It does not
+        authenticate actors or authorize operational transitions.
+        """
+        from backend.app.models.acrr_models import (
+            RemediationRecord,
+            RemediationState,
+            validate_remediation_transition,
+        )
+
+        if (
+            type(remediation_id) is not str
+            or not remediation_id
+            or remediation_id != remediation_id.strip()
+            or chr(0) in remediation_id
+        ):
+            raise ValueError("Invalid remediation identifier.")
+
+        remediation_id.encode("utf-8")
+
+        if not connection.in_transaction:
+            raise RuntimeError(
+                "Active remediation read transaction required."
+            )
+
+        row = connection.execute(
+            "SELECT * FROM remediation_journal "
+            "WHERE remediation_id = ?",
+            (remediation_id,),
+        ).fetchone()
+
+        history = connection.execute(
+            "SELECT * FROM remediation_state_history "
+            "WHERE remediation_id = ? "
+            "ORDER BY transition_sequence",
+            (remediation_id,),
+        ).fetchall()
+
+        if row is None:
+            if history:
+                raise RuntimeError(
+                    "Remediation history has no parent."
+                )
+            return None, ()
+
+        def timestamp(value):
+            if type(value) is not str:
+                raise ValueError("Invalid persisted timestamp.")
+
+            parsed = datetime.fromisoformat(value)
+
+            if (
+                parsed.tzinfo is None
+                or parsed.utcoffset()
+                != timezone.utc.utcoffset(parsed)
+            ):
+                raise ValueError("Expected UTC timestamp.")
+
+            return parsed
+
+        try:
+            fields = dict(row)
+
+            fields["state"] = RemediationState(fields["state"])
+
+            for name in ("created_at", "updated_at"):
+                fields[name] = timestamp(fields[name])
+
+            if fields["completed_at"] is not None:
+                fields["completed_at"] = timestamp(
+                    fields["completed_at"]
+                )
+
+            record = RemediationRecord(**fields)
+
+            if not history:
+                raise ValueError("Missing remediation history.")
+
+            previous_state = None
+            previous_timestamp = record.created_at
+            validated_history = []
+
+            for sequence, item in enumerate(history, 1):
+                entry = dict(item)
+
+                if entry["remediation_id"] != remediation_id:
+                    raise ValueError("History identity mismatch.")
+
+                if entry["transition_sequence"] != sequence:
+                    raise ValueError("History sequence mismatch.")
+
+                state = RemediationState(entry["new_state"])
+                created_at = timestamp(entry["created_at"])
+
+                if not (
+                    previous_timestamp
+                    <= created_at
+                    <= record.updated_at
+                ):
+                    raise ValueError("History timestamp mismatch.")
+
+                for name in ("actor_id", "reason"):
+                    value = entry[name]
+
+                    if (
+                        type(value) is not str
+                        or not value.strip()
+                        or chr(0) in value
+                    ):
+                        raise ValueError("Invalid history metadata.")
+
+                    value.encode("utf-8")
+
+                if entry["actor_id"] != entry["actor_id"].strip():
+                    raise ValueError("Invalid history actor identity.")
+
+                if sequence == 1:
+                    if (
+                        entry["previous_state"] is not None
+                        or state is not RemediationState.PREPARED
+                        or created_at != record.created_at
+                        or entry["reason"] != record.reason
+                    ):
+                        raise ValueError("Invalid initial history.")
+
+                else:
+                    if entry["previous_state"] != previous_state.value:
+                        raise ValueError("History continuity mismatch.")
+
+                    validate_remediation_transition(
+                        previous_state, state
+                    )
+
+                previous_state = state
+                previous_timestamp = created_at
+                validated_history.append(entry)
+
+            if previous_state is not record.state:
+                raise ValueError("Journal and history state mismatch.")
+
+            if previous_timestamp != record.updated_at:
+                raise ValueError("Journal and history timestamp mismatch.")
+
+            if record.state in (
+                RemediationState.FAILED,
+                RemediationState.REQUIRES_RECONCILIATION,
+            ):
+                if (
+                    record.failure_reason
+                    != validated_history[-1]["reason"]
+                ):
+                    raise ValueError(
+                        "Journal and history failure reason mismatch."
+                    )
+
+            return record, tuple(validated_history)
+
+        except (TypeError, ValueError, KeyError, OverflowError) as exc:
+            raise RuntimeError(
+                "Invalid durable remediation journal or history."
+            ) from exc
+
+    def get_remediation_record(self, remediation_id):
+        """Return a validated immutable record, or None."""
+        connection = self._connect()
+
+        try:
+            connection.execute("BEGIN")
+
+            record, _ = self._read_validated_remediation(
+                connection, remediation_id
+            )
+
+            connection.commit()
+            return record
+
+        except BaseException:
+            connection.rollback()
+            raise
+
+        finally:
+            connection.close()
+
+    def get_remediation_history(self, remediation_id):
+        """Return detached, validated history in sequence order."""
+        connection = self._connect()
+
+        try:
+            connection.execute("BEGIN")
+
+            _, history = self._read_validated_remediation(
+                connection, remediation_id
+            )
+
+            connection.commit()
+            return history
+
+        except BaseException:
+            connection.rollback()
+            raise
+
+        finally:
+            connection.close()
+
+    def _persist_remediation_transition(
+        self,
+        connection,
+        *,
+        expected_record,
+        expected_sequence,
+        context,
+        target_state,
+        actor_id,
+        reason,
+    ):
+        """Persist an early lifecycle transition in a caller transaction.
+
+        The caller must own a BEGIN IMMEDIATE transaction and establish
+        operational authorization separately.
+
+        This private persistence primitive does not execute quarantine,
+        preserve evidence, perform remediation, verify trust, authenticate
+        actors or authorize reintegration.
+
+        It never commits the caller transaction.
+        """
+        from dataclasses import replace
+        from backend.app.models.acrr_models import (
+            RemediationRecord,
+            RemediationState,
+            validate_remediation_transition,
+        )
+        from backend.app.core.trust_generation import (
+            validate_remediation_generation,
+            require_operational_generation_capacity,
+        )
+
+        if not connection.in_transaction:
+            raise RuntimeError(
+                "Active remediation write transaction required."
+            )
+
+        if connection.execute(
+            "PRAGMA foreign_keys"
+        ).fetchone()[0] != 1:
+            raise RuntimeError("Foreign-key enforcement required.")
+
+        if type(expected_record) is not RemediationRecord:
+            raise ValueError("Expected a remediation record snapshot.")
+
+        if (
+            type(expected_sequence) is not int
+            or not 1 <= expected_sequence < (1 << 63) - 1
+        ):
+            raise ValueError("Invalid expected history sequence.")
+
+        if type(target_state) is not RemediationState:
+            raise ValueError("Invalid target lifecycle state.")
+
+        if (
+            type(actor_id) is not str
+            or not actor_id
+            or actor_id != actor_id.strip()
+            or chr(0) in actor_id
+        ):
+            raise ValueError("Invalid lifecycle actor identity.")
+
+        actor_id.encode("utf-8")
+
+        if (
+            type(reason) is not str
+            or not reason.strip()
+            or chr(0) in reason
+        ):
+            raise ValueError("Invalid lifecycle transition reason.")
+
+        reason.encode("utf-8")
+
+        allowed = {
+            RemediationState.PREPARED:
+                RemediationState.QUARANTINED,
+            RemediationState.QUARANTINED:
+                RemediationState.EVIDENCE_PRESERVED,
+            RemediationState.EVIDENCE_PRESERVED:
+                RemediationState.REMEDIATING,
+            RemediationState.REMEDIATING:
+                RemediationState.VERIFYING,
+        }
+
+        if allowed.get(expected_record.state) is not target_state:
+            raise PermissionError(
+                "Transition outside early persistence scope."
+            )
+
+        validate_remediation_transition(
+            expected_record.state,
+            target_state,
+        )
+
+        savepoint = "remediation_transition_" + uuid.uuid4().hex
+
+        connection.execute(f"SAVEPOINT {savepoint}")
+
+        try:
+            current, history = self._read_validated_remediation(
+                connection,
+                expected_record.remediation_id,
+            )
+
+            if current is None:
+                raise PermissionError("Remediation record is missing.")
+
+            if current != expected_record:
+                raise PermissionError("Stale remediation record.")
+
+            if len(history) != expected_sequence:
+                raise PermissionError("Stale remediation history sequence.")
+
+            validate_remediation_generation(current, context)
+            require_operational_generation_capacity(context)
+
+            require_operation_claims(
+                connection,
+                "ACRR",
+                current.remediation_id,
+            )
+
+            self._validate_acrr_preparation_baseline(
+                connection, current, context
+            )
+
+            timestamp = datetime.now(timezone.utc)
+
+            if timestamp < current.updated_at:
+                raise RuntimeError(
+                    "Remediation transaction clock regression."
+                )
+
+            updated = replace(
+                current,
+                state=target_state,
+                updated_at=timestamp,
+            )
+
+            timestamp_text = timestamp.isoformat()
+
+            next_entry = {
+                "remediation_id": current.remediation_id,
+                "transition_sequence": expected_sequence + 1,
+                "previous_state": current.state.value,
+                "new_state": target_state.value,
+                "reason": reason,
+                "actor_id": actor_id,
+                "created_at": timestamp_text,
+            }
+
+            cursor = connection.execute(
+                """
+                UPDATE remediation_journal
+                SET state = ?, updated_at = ?
+                WHERE remediation_id = ?
+                  AND state = ?
+                """,
+                (
+                    target_state.value,
+                    timestamp_text,
+                    current.remediation_id,
+                    current.state.value,
+                ),
+            )
+
+            if cursor.rowcount != 1:
+                raise RuntimeError(
+                    "Remediation journal transition failed."
+                )
+
+            columns = ", ".join(next_entry)
+            placeholders = ", ".join("?" for _ in next_entry)
+
+            cursor = connection.execute(
+                f"INSERT INTO remediation_state_history ({columns}) "
+                f"VALUES ({placeholders})",
+                tuple(next_entry.values()),
+            )
+
+            if cursor.rowcount != 1:
+                raise RuntimeError(
+                    "Remediation history transition failed."
+                )
+
+            persisted, persisted_history = (
+                self._read_validated_remediation(
+                    connection,
+                    current.remediation_id,
+                )
+            )
+
+            if persisted != updated:
+                raise RuntimeError(
+                    "Remediation journal readback mismatch."
+                )
+
+            if persisted_history != history + (next_entry,):
+                raise RuntimeError(
+                    "Remediation history readback mismatch."
+                )
+
+            require_operation_claims(
+                connection,
+                "ACRR",
+                current.remediation_id,
+            )
+
+            self._validate_acrr_preparation_baseline(
+                connection, persisted, context
+            )
+
+            connection.execute(f"RELEASE SAVEPOINT {savepoint}")
+
+            return persisted
+
+        except BaseException:
+            connection.execute(
+                f"ROLLBACK TO SAVEPOINT {savepoint}"
+            )
+            connection.execute(
+                f"RELEASE SAVEPOINT {savepoint}"
+            )
+            raise
+
+    def _persist_remediation_reconciliation(
+        self,
+        connection,
+        *,
+        expected_record,
+        expected_sequence,
+        actor_id,
+        reason,
+    ):
+        """Conservatively record an uncertain remediation outcome.
+
+        The caller must own a BEGIN IMMEDIATE transaction and
+        independently establish authority to record uncertainty.
+
+        Historical generation bindings are preserved. Current
+        generation drift does not prevent reconciliation marking.
+
+        This method never restores trust, modifies component
+        snapshots, releases ownership, retries remediation,
+        authorizes recovery, or commits the caller transaction.
+        """
+        from dataclasses import replace
+        from backend.app.models.acrr_models import (
+            RemediationRecord,
+            RemediationState,
+            validate_remediation_transition,
+        )
+
+        if not connection.in_transaction:
+            raise RuntimeError(
+                "Active remediation write transaction required."
+            )
+
+        if connection.execute(
+            "PRAGMA foreign_keys"
+        ).fetchone()[0] != 1:
+            raise RuntimeError("Foreign-key enforcement required.")
+
+        if type(expected_record) is not RemediationRecord:
+            raise ValueError("Expected a remediation record snapshot.")
+
+        if (
+            type(expected_sequence) is not int
+            or not 1 <= expected_sequence < (1 << 63) - 1
+        ):
+            raise ValueError("Invalid expected history sequence.")
+
+        if (
+            type(actor_id) is not str
+            or not actor_id
+            or actor_id != actor_id.strip()
+            or chr(0) in actor_id
+        ):
+            raise ValueError("Invalid reconciliation actor identity.")
+
+        actor_id.encode("utf-8")
+
+        if (
+            type(reason) is not str
+            or not reason.strip()
+            or chr(0) in reason
+        ):
+            raise ValueError("Invalid reconciliation reason.")
+
+        reason.encode("utf-8")
+
+        target_state = RemediationState.REQUIRES_RECONCILIATION
+
+        if expected_record.state in (
+            RemediationState.COMPLETED,
+            RemediationState.FAILED,
+        ):
+            raise PermissionError(
+                "Terminal remediation cannot require reconciliation."
+            )
+
+        savepoint = "remediation_reconciliation_" + uuid.uuid4().hex
+
+        connection.execute(f"SAVEPOINT {savepoint}")
+
+        try:
+            current, history = self._read_validated_remediation(
+                connection,
+                expected_record.remediation_id,
+            )
+
+            if current is None:
+                raise PermissionError("Remediation record is missing.")
+
+            if current != expected_record:
+                raise PermissionError("Stale remediation record.")
+
+            if len(history) != expected_sequence:
+                raise PermissionError("Stale remediation history sequence.")
+
+            require_operation_claims(
+                connection, "ACRR", current.remediation_id
+            )
+
+            def ownership_snapshot():
+                return tuple(
+                    tuple(row)
+                    for row in connection.execute(
+                        """
+                        SELECT component_id, operation_type,
+                               recovery_id, remediation_id, claimed_at
+                        FROM component_operation_claims
+                        WHERE remediation_id = ?
+                        ORDER BY component_id
+                        """,
+                        (current.remediation_id,),
+                    )
+                )
+
+            def participant_snapshot():
+                rows = connection.execute(
+                    """
+                    SELECT * FROM security_components
+                    WHERE component_id IN (?, ?)
+                    ORDER BY component_id
+                    """,
+                    (
+                        current.component_id,
+                        current.active_component_id,
+                    ),
+                ).fetchall()
+
+                if len(rows) != 2:
+                    raise RuntimeError(
+                        "Missing remediation participant."
+                    )
+
+                return tuple(tuple(row) for row in rows)
+
+            claims_before = ownership_snapshot()
+            components_before = participant_snapshot()
+
+            if current.state is target_state:
+                if current.failure_reason != reason:
+                    raise PermissionError(
+                        "Existing reconciliation reason must be preserved."
+                    )
+
+                connection.execute(
+                    f"RELEASE SAVEPOINT {savepoint}"
+                )
+
+                return current
+
+            validate_remediation_transition(
+                current.state, target_state
+            )
+
+            timestamp = datetime.now(timezone.utc)
+
+            if timestamp < current.updated_at:
+                raise RuntimeError(
+                    "Remediation transaction clock regression."
+                )
+
+            updated = replace(
+                current,
+                state=target_state,
+                updated_at=timestamp,
+                failure_reason=reason,
+            )
+
+            timestamp_text = timestamp.isoformat()
+
+            next_entry = {
+                "remediation_id": current.remediation_id,
+                "transition_sequence": expected_sequence + 1,
+                "previous_state": current.state.value,
+                "new_state": target_state.value,
+                "reason": reason,
+                "actor_id": actor_id,
+                "created_at": timestamp_text,
+            }
+
+            cursor = connection.execute(
+                """
+                UPDATE remediation_journal
+                SET state = ?,
+                    updated_at = ?,
+                    failure_reason = ?
+                WHERE remediation_id = ?
+                  AND state = ?
+                """,
+                (
+                    target_state.value,
+                    timestamp_text,
+                    reason,
+                    current.remediation_id,
+                    current.state.value,
+                ),
+            )
+
+            if cursor.rowcount != 1:
+                raise RuntimeError(
+                    "Remediation reconciliation journal write failed."
+                )
+
+            columns = ", ".join(next_entry)
+            placeholders = ", ".join("?" for _ in next_entry)
+
+            cursor = connection.execute(
+                f"INSERT INTO remediation_state_history ({columns}) "
+                f"VALUES ({placeholders})",
+                tuple(next_entry.values()),
+            )
+
+            if cursor.rowcount != 1:
+                raise RuntimeError(
+                    "Remediation reconciliation history write failed."
+                )
+
+            persisted, persisted_history = (
+                self._read_validated_remediation(
+                    connection, current.remediation_id
+                )
+            )
+
+            if persisted != updated:
+                raise RuntimeError(
+                    "Remediation reconciliation readback mismatch."
+                )
+
+            if persisted_history != history + (next_entry,):
+                raise RuntimeError(
+                    "Remediation reconciliation history mismatch."
+                )
+
+            require_operation_claims(
+                connection, "ACRR", current.remediation_id
+            )
+
+            if ownership_snapshot() != claims_before:
+                raise RuntimeError(
+                    "Remediation ownership changed during reconciliation."
+                )
+
+            if participant_snapshot() != components_before:
+                raise RuntimeError(
+                    "Component state changed during reconciliation."
+                )
+
+            if current.component_id not in (
+                restricted_operation_components(
+                    connection, (current.component_id,)
+                )
+            ):
+                raise RuntimeError(
+                    "Remediation restriction was not preserved."
+                )
+
+            connection.execute(f"RELEASE SAVEPOINT {savepoint}")
+
+            return persisted
+
+        except BaseException:
+            connection.execute(
+                f"ROLLBACK TO SAVEPOINT {savepoint}"
+            )
+            connection.execute(
+                f"RELEASE SAVEPOINT {savepoint}"
+            )
+            raise
+
+    def _persist_remediation_failure(
+        self,
+        connection,
+        *,
+        expected_record,
+        expected_sequence,
+        context,
+        actor_id,
+        reason,
+    ):
+        """Persist a definitive early remediation failure atomically.
+
+        The caller must own a BEGIN IMMEDIATE transaction and
+        independently establish authority, definitive failure and
+        absence of outstanding unsafe operational side effects.
+
+        Durable component and strategy validation is necessary
+        but is not proof of physical or network isolation.
+
+        This private primitive never restores trust, promotes
+        components, authorizes retries or commits the transaction.
+        """
+        from dataclasses import replace
+        from backend.app.models.acrr_models import (
+            RemediationRecord,
+            RemediationState,
+            validate_remediation_transition,
+        )
+        from backend.app.core.trust_generation import (
+            validate_remediation_generation,
+            require_operational_generation_capacity,
+        )
+
+        if not connection.in_transaction:
+            raise RuntimeError(
+                "Active remediation write transaction required."
+            )
+
+        if connection.execute(
+            "PRAGMA foreign_keys"
+        ).fetchone()[0] != 1:
+            raise RuntimeError("Foreign-key enforcement required.")
+
+        if type(expected_record) is not RemediationRecord:
+            raise ValueError("Expected a remediation record snapshot.")
+
+        if (
+            type(expected_sequence) is not int
+            or not 1 <= expected_sequence < (1 << 63) - 1
+        ):
+            raise ValueError("Invalid expected history sequence.")
+
+        if (
+            type(actor_id) is not str
+            or not actor_id
+            or actor_id != actor_id.strip()
+            or chr(0) in actor_id
+        ):
+            raise ValueError("Invalid failure actor identity.")
+
+        actor_id.encode("utf-8")
+
+        if (
+            type(reason) is not str
+            or not reason.strip()
+            or chr(0) in reason
+        ):
+            raise ValueError("Invalid remediation failure reason.")
+
+        reason.encode("utf-8")
+
+        allowed = {
+            RemediationState.PREPARED,
+            RemediationState.QUARANTINED,
+            RemediationState.EVIDENCE_PRESERVED,
+            RemediationState.REMEDIATING,
+            RemediationState.VERIFYING,
+            RemediationState.REQUIRES_RECONCILIATION,
+        }
+
+        if expected_record.state not in allowed:
+            raise PermissionError(
+                "Transition outside terminal failure scope."
+            )
+
+        target_state = RemediationState.FAILED
+
+        validate_remediation_transition(
+            expected_record.state, target_state
+        )
+
+        savepoint = "remediation_failure_" + uuid.uuid4().hex
+
+        connection.execute(f"SAVEPOINT {savepoint}")
+
+        try:
+            current, history = self._read_validated_remediation(
+                connection, expected_record.remediation_id
+            )
+
+            if current is None:
+                raise PermissionError("Remediation record is missing.")
+
+            if current != expected_record:
+                raise PermissionError("Stale remediation record.")
+
+            if len(history) != expected_sequence:
+                raise PermissionError("Stale remediation history sequence.")
+
+            # No terminal release after approval or reintegration
+            # has occurred anywhere in the operation history.
+            if any(
+                RemediationState(entry["new_state"]) not in allowed
+                for entry in history
+            ):
+                raise PermissionError(
+                    "Remediation history exceeds terminal failure scope."
+                )
+
+            validate_remediation_generation(current, context)
+            require_operational_generation_capacity(context)
+
+            require_operation_claims(
+                connection, "ACRR", current.remediation_id
+            )
+
+            self._validate_acrr_preparation_baseline(
+                connection, current, context
+            )
+
+            def protected_snapshot():
+                result = {}
+
+                for table, sql, parameters in (
+                    (
+                        "components",
+                        "SELECT * FROM security_components "
+                        "WHERE component_id IN (?, ?) "
+                        "ORDER BY component_id",
+                        (
+                            current.component_id,
+                            current.active_component_id,
+                        ),
+                    ),
+                    (
+                        "recovery",
+                        "SELECT * FROM recovery_journal "
+                        "WHERE recovery_id = ?",
+                        (current.recovery_id,),
+                    ),
+                    (
+                        "strategy",
+                        "SELECT * FROM defensive_strategy_revisions "
+                        "WHERE formation = ? AND layer_id = ?",
+                        (current.formation, current.layer_id),
+                    ),
+                ):
+                    result[table] = tuple(
+                        tuple(row)
+                        for row in connection.execute(
+                            sql, parameters
+                        ).fetchall()
+                    )
+
+                return result
+
+            protected_before = protected_snapshot()
+
+            timestamp = datetime.now(timezone.utc)
+
+            if timestamp < current.updated_at:
+                raise RuntimeError(
+                    "Remediation transaction clock regression."
+                )
+
+            updated = replace(
+                current,
+                state=target_state,
+                updated_at=timestamp,
+                failure_reason=reason,
+            )
+
+            timestamp_text = timestamp.isoformat()
+
+            next_entry = {
+                "remediation_id": current.remediation_id,
+                "transition_sequence": expected_sequence + 1,
+                "previous_state": current.state.value,
+                "new_state": target_state.value,
+                "reason": reason,
+                "actor_id": actor_id,
+                "created_at": timestamp_text,
+            }
+
+            cursor = connection.execute(
+                """
+                UPDATE remediation_journal
+                SET state = ?,
+                    updated_at = ?,
+                    failure_reason = ?
+                WHERE remediation_id = ?
+                  AND state = ?
+                """,
+                (
+                    target_state.value,
+                    timestamp_text,
+                    reason,
+                    current.remediation_id,
+                    current.state.value,
+                ),
+            )
+
+            if cursor.rowcount != 1:
+                raise RuntimeError(
+                    "Remediation failure journal write failed."
+                )
+
+            columns = ", ".join(next_entry)
+            placeholders = ", ".join("?" for _ in next_entry)
+
+            cursor = connection.execute(
+                f"INSERT INTO remediation_state_history ({columns}) "
+                f"VALUES ({placeholders})",
+                tuple(next_entry.values()),
+            )
+
+            if cursor.rowcount != 1:
+                raise RuntimeError(
+                    "Remediation failure history write failed."
+                )
+
+            if release_operation_claims(
+                connection, "ACRR", current.remediation_id
+            ) is not True:
+                raise RuntimeError(
+                    "Remediation failure ownership release failed."
+                )
+
+            persisted, persisted_history = (
+                self._read_validated_remediation(
+                    connection, current.remediation_id
+                )
+            )
+
+            if persisted != updated:
+                raise RuntimeError(
+                    "Remediation failure readback mismatch."
+                )
+
+            if persisted_history != history + (next_entry,):
+                raise RuntimeError(
+                    "Remediation failure history mismatch."
+                )
+
+            self._validate_acrr_preparation_baseline(
+                connection, persisted, context
+            )
+
+            if protected_snapshot() != protected_before:
+                raise RuntimeError(
+                    "Protected remediation baseline changed."
+                )
+
+            if restricted_operation_components(
+                connection, (current.component_id,)
+            ):
+                raise RuntimeError(
+                    "Unexpected residual operation restriction."
+                )
+
+            connection.execute(f"RELEASE SAVEPOINT {savepoint}")
+
+            return persisted
+
+        except BaseException:
+            connection.execute(
+                f"ROLLBACK TO SAVEPOINT {savepoint}"
+            )
+            connection.execute(
+                f"RELEASE SAVEPOINT {savepoint}"
+            )
+            raise
+
     def get_operation_restrictions(self, *component_ids):
         """Return components restricted by durable operation ownership."""
         connection = self._connect()

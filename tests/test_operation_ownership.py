@@ -1154,3 +1154,2330 @@ def test_legacy_unclaimed_journal_blocks_rival(
     assert _ownership_inventory(connection) == before
 
     _assert_database_integrity(connection)
+
+
+# ============================================================
+# STEP 5B: DURABLE REMEDIATION RETRIEVAL
+# ============================================================
+
+def _prepare_retrieval_fixture(database):
+    connection, formation = database
+
+    _install_operational_strategy(connection, formation)
+
+    store = _ownership_store(connection)
+
+    assert _prepare_acrr_ownership(
+        store, formation, "retrieval-test"
+    ) is True
+
+    return connection, store
+
+
+def test_validated_remediation_retrieval(database):
+    connection, store = _prepare_retrieval_fixture(database)
+
+    before = _ownership_inventory(connection)
+
+    record = store.get_remediation_record("retrieval-test")
+    history = store.get_remediation_history("retrieval-test")
+
+    assert type(record) is RemediationRecord
+    assert record.state is RemediationState.PREPARED
+    assert record.remediation_id == "retrieval-test"
+
+    assert len(history) == 1
+    assert history[0]["transition_sequence"] == 1
+    assert history[0]["previous_state"] is None
+    assert history[0]["new_state"] == "PREPARED"
+
+    history[0]["reason"] = "Detached modification"
+
+    assert store.get_remediation_history(
+        "retrieval-test"
+    )[0]["reason"] == record.reason
+
+    reopened = _ownership_store(connection)
+
+    assert reopened.get_remediation_record(
+        "retrieval-test"
+    ) == record
+
+    assert _ownership_inventory(connection) == before
+
+
+def test_missing_remediation_retrieval(database):
+    connection, _ = database
+
+    store = _ownership_store(connection)
+
+    before = _ownership_inventory(connection)
+
+    assert store.get_remediation_record("missing") is None
+    assert store.get_remediation_history("missing") == ()
+
+    assert _ownership_inventory(connection) == before
+
+
+@pytest.mark.parametrize("invalid", [
+    None, "", " ", " invalid", "invalid ", 123, "a\x00b",
+])
+def test_invalid_remediation_retrieval_identity(
+    database, invalid
+):
+    connection, _ = database
+
+    store = _ownership_store(connection)
+
+    before = _ownership_inventory(connection)
+
+    for method in (
+        store.get_remediation_record,
+        store.get_remediation_history,
+    ):
+        with pytest.raises(ValueError):
+            method(invalid)
+
+    assert _ownership_inventory(connection) == before
+
+
+@pytest.mark.parametrize("mode", [
+    "state-mismatch",
+    "timestamp-mismatch",
+    "invalid-timestamp",
+    "illegal-transition",
+    "missing-history",
+    "history-time-regression",
+])
+def test_invalid_durable_remediation_history(database, mode):
+    connection, store = _prepare_retrieval_fixture(database)
+
+    if mode == "state-mismatch":
+        connection.execute(
+            "UPDATE remediation_journal "
+            "SET state = 'QUARANTINED' "
+            "WHERE remediation_id = 'retrieval-test'"
+        )
+
+    elif mode == "timestamp-mismatch":
+        connection.execute(
+            "UPDATE remediation_journal "
+            "SET updated_at = '2026-12-04T01:00:00+00:00' "
+            "WHERE remediation_id = 'retrieval-test'"
+        )
+
+    elif mode == "invalid-timestamp":
+        connection.execute(
+            "UPDATE remediation_journal "
+            "SET updated_at = 'invalid' "
+            "WHERE remediation_id = 'retrieval-test'"
+        )
+
+    elif mode == "missing-history":
+        # Create a synthetic incomplete record using the
+        # isolated fixture, not by disabling history protection.
+        connection.execute(
+            "INSERT INTO remediation_journal "
+            "SELECT 'incomplete', recovery_id, component_id, "
+            "active_component_id, formation, layer_id, function, "
+            "'FAILED', component_generation, "
+            "active_component_generation, strategy_generation, "
+            "policy_version, reason, created_at, updated_at, "
+            "NULL, 'Synthetic incomplete record' "
+            "FROM remediation_journal "
+            "WHERE remediation_id = 'retrieval-test'"
+        )
+
+    else:
+        next_state = (
+            "VERIFYING"
+            if mode == "illegal-transition"
+            else "QUARANTINED"
+        )
+
+        next_time = (
+            NOW
+            if mode == "illegal-transition"
+            else "2026-12-03T23:59:59+00:00"
+        )
+
+        connection.execute(
+            """
+            INSERT INTO remediation_state_history (
+                remediation_id, transition_sequence,
+                previous_state, new_state,
+                reason, actor_id, created_at
+            ) VALUES (
+                'retrieval-test', 2, 'PREPARED',
+                ?, 'Synthetic invalid history',
+                'test-operator', ?
+            )
+            """,
+            (next_state, next_time),
+        )
+
+        connection.execute(
+            "UPDATE remediation_journal SET state = ? "
+            "WHERE remediation_id = 'retrieval-test'",
+            (next_state,),
+        )
+
+    operation_id = (
+        "incomplete"
+        if mode == "missing-history"
+        else "retrieval-test"
+    )
+
+    before = _ownership_inventory(connection)
+
+    for method in (
+        store.get_remediation_record,
+        store.get_remediation_history,
+    ):
+        with pytest.raises(
+            RuntimeError,
+            match="Invalid durable remediation",
+        ):
+            method(operation_id)
+
+    assert _ownership_inventory(connection) == before
+    _assert_database_integrity(connection)
+
+
+# ============================================================
+# STEP 5C: TRANSACTIONAL LIFECYCLE PERSISTENCE
+# ============================================================
+
+def _lifecycle_context(record):
+    return TrustGenerationContext(
+        component_id=record.component_id,
+        active_component_id=record.active_component_id,
+        formation=record.formation,
+        layer_id=record.layer_id,
+        function=record.function,
+        component_generation=record.component_generation,
+        active_component_generation=record.active_component_generation,
+        strategy_generation=record.strategy_generation,
+        active_strategy_id="strategy",
+        strategy_configuration_digest="a" * 64,
+        policy_version=record.policy_version,
+    )
+
+
+def _persist_lifecycle(
+    store,
+    connection,
+    record,
+    sequence=1,
+    target=RemediationState.QUARANTINED,
+    **changes,
+):
+    arguments = {
+        "expected_record": record,
+        "expected_sequence": sequence,
+        "context": _lifecycle_context(record),
+        "target_state": target,
+        "actor_id": "transaction-regression-operator",
+        "reason": "Controlled persistence regression",
+    }
+
+    arguments.update(changes)
+
+    return store._persist_remediation_transition(
+        connection,
+        **arguments,
+    )
+
+
+def test_atomic_early_lifecycle_progression(database):
+    connection, store = _prepare_retrieval_fixture(database)
+
+    record = store.get_remediation_record("retrieval-test")
+
+    before = _ownership_inventory(connection)
+
+    targets = (
+        RemediationState.QUARANTINED,
+        RemediationState.EVIDENCE_PRESERVED,
+        RemediationState.REMEDIATING,
+        RemediationState.VERIFYING,
+    )
+
+    for sequence, target in enumerate(targets, 1):
+        connection.execute("BEGIN IMMEDIATE")
+
+        previous = record
+
+        record = _persist_lifecycle(
+            store,
+            connection,
+            previous,
+            sequence=sequence,
+            target=target,
+        )
+
+        assert connection.in_transaction
+        assert record.state is target
+        assert record.updated_at >= previous.updated_at
+
+        # The helper must not commit the caller transaction.
+        assert store.get_remediation_record(
+            record.remediation_id
+        ) == previous
+
+        connection.commit()
+
+        assert store.get_remediation_record(
+            record.remediation_id
+        ) == record
+
+        history = store.get_remediation_history(
+            record.remediation_id
+        )
+
+        assert len(history) == sequence + 1
+
+        assert history[-1]["previous_state"] == previous.state.value
+        assert history[-1]["new_state"] == target.value
+
+    after = _ownership_inventory(connection)
+
+    for table in (
+        "security_components",
+        "recovery_journal",
+        "component_operation_claims",
+        "defensive_strategy_revisions",
+    ):
+        assert after[table] == before[table]
+
+    assert len(store.get_remediation_history(
+        record.remediation_id
+    )) == 5
+
+    assert store.get_operation_restrictions(
+        "active", "target"
+    ) == {"target"}
+
+    reopened = _ownership_store(connection)
+
+    assert reopened.get_remediation_record(
+        record.remediation_id
+    ) == record
+
+    _assert_database_integrity(connection)
+
+
+def test_lifecycle_caller_rollback(database):
+    connection, store = _prepare_retrieval_fixture(database)
+
+    record = store.get_remediation_record("retrieval-test")
+
+    before = _ownership_inventory(connection)
+
+    connection.execute("BEGIN IMMEDIATE")
+
+    updated = _persist_lifecycle(store, connection, record)
+
+    assert updated.state is RemediationState.QUARANTINED
+
+    assert connection.in_transaction
+
+    connection.rollback()
+
+    assert _ownership_inventory(connection) == before
+
+    assert store.get_remediation_record(
+        record.remediation_id
+    ) == record
+
+
+@pytest.mark.parametrize("mode", [
+    "no-transaction",
+    "foreign-keys-disabled",
+    "stale-record",
+    "stale-sequence",
+    "missing-claim",
+    "stale-component",
+    "stale-active",
+    "stale-strategy",
+    "invalid-actor",
+    "invalid-reason",
+    "invalid-sequence",
+    "invalid-target-type",
+])
+def test_lifecycle_transaction_prerequisites(database, mode):
+    from dataclasses import replace
+
+    connection, store = _prepare_retrieval_fixture(database)
+
+    record = store.get_remediation_record("retrieval-test")
+
+    changes = {}
+
+    if mode == "foreign-keys-disabled":
+        connection.execute("PRAGMA foreign_keys = OFF")
+
+    elif mode == "stale-record":
+        changes["expected_record"] = replace(
+            record,
+            reason="Different immutable snapshot",
+        )
+
+    elif mode == "stale-sequence":
+        changes["expected_sequence"] = 2
+
+    elif mode == "missing-claim":
+        connection.execute(
+            "DELETE FROM component_operation_claims "
+            "WHERE component_id = 'target'"
+        )
+
+    elif mode in ("stale-component", "stale-active"):
+        component = (
+            "target" if mode == "stale-component" else "active"
+        )
+
+        connection.execute(
+            "UPDATE security_components "
+            "SET component_generation = component_generation + 1 "
+            "WHERE component_id = ?",
+            (component,),
+        )
+
+    elif mode == "stale-strategy":
+        connection.execute(
+            "UPDATE defensive_strategy_revisions "
+            "SET strategy_generation = strategy_generation + 1, "
+            "configuration_digest = ?",
+            ("b" * 64,),
+        )
+
+    elif mode == "invalid-actor":
+        changes["actor_id"] = " invalid"
+
+    elif mode == "invalid-reason":
+        changes["reason"] = ""
+
+    elif mode == "invalid-sequence":
+        changes["expected_sequence"] = True
+
+    elif mode == "invalid-target-type":
+        changes["target_state"] = "QUARANTINED"
+
+    before = _ownership_inventory(connection)
+
+    if mode != "no-transaction":
+        connection.execute("BEGIN IMMEDIATE")
+
+    expected_exception = (
+        RuntimeError
+        if mode in ("no-transaction", "foreign-keys-disabled")
+        else ValueError
+        if mode.startswith("invalid-")
+        else PermissionError
+    )
+
+    with pytest.raises(expected_exception):
+        _persist_lifecycle(
+            store,
+            connection,
+            record,
+            **changes,
+        )
+
+    assert _ownership_inventory(connection) == before
+
+    if mode != "no-transaction":
+        assert connection.in_transaction
+        connection.rollback()
+
+    if mode == "foreign-keys-disabled":
+        connection.execute("PRAGMA foreign_keys = ON")
+
+    _assert_database_integrity(connection)
+
+
+@pytest.mark.parametrize("target", [
+    RemediationState.PREPARED,
+    RemediationState.EVIDENCE_PRESERVED,
+    RemediationState.REMEDIATING,
+    RemediationState.VERIFYING,
+    RemediationState.AWAITING_APPROVAL,
+    RemediationState.REINTEGRATING,
+    RemediationState.COMPLETED,
+    RemediationState.FAILED,
+    RemediationState.REQUIRES_RECONCILIATION,
+])
+def test_early_persistence_rejects_forbidden_transition(
+    database, target
+):
+    connection, store = _prepare_retrieval_fixture(database)
+
+    record = store.get_remediation_record("retrieval-test")
+
+    before = _ownership_inventory(connection)
+
+    connection.execute("BEGIN IMMEDIATE")
+
+    with pytest.raises(
+        PermissionError,
+        match="outside early persistence scope",
+    ):
+        _persist_lifecycle(
+            store,
+            connection,
+            record,
+            target=target,
+        )
+
+    assert connection.in_transaction
+    assert _ownership_inventory(connection) == before
+
+    connection.rollback()
+
+
+@pytest.mark.parametrize("failure", [
+    "journal-ignore",
+    "history-ignore",
+    "journal-abort",
+    "history-abort",
+])
+def test_lifecycle_savepoint_failure_atomicity(database, failure):
+    import sqlite3
+
+    connection, store = _prepare_retrieval_fixture(database)
+
+    record = store.get_remediation_record("retrieval-test")
+
+    table = (
+        "remediation_journal"
+        if failure.startswith("journal")
+        else "remediation_state_history"
+    )
+
+    event = (
+        "UPDATE"
+        if failure.startswith("journal")
+        else "INSERT"
+    )
+
+    action = (
+        "RAISE(IGNORE)"
+        if failure.endswith("ignore")
+        else "RAISE(ABORT, 'controlled lifecycle failure')"
+    )
+
+    connection.execute(
+        f"""
+        CREATE TEMP TRIGGER lifecycle_failure
+        BEFORE {event} ON {table}
+        BEGIN
+            SELECT {action};
+        END
+        """
+    )
+
+    before = _ownership_inventory(connection)
+
+    connection.execute("BEGIN IMMEDIATE")
+
+    exception = (
+        RuntimeError
+        if failure.endswith("ignore")
+        else sqlite3.IntegrityError
+    )
+
+    with pytest.raises(exception):
+        _persist_lifecycle(store, connection, record)
+
+    assert connection.in_transaction
+    assert _ownership_inventory(connection) == before
+
+    # Committing after a helper failure must not persist
+    # a partial journal/history transition.
+    connection.commit()
+
+    assert _ownership_inventory(connection) == before
+
+    connection.execute("DROP TRIGGER lifecycle_failure")
+
+    connection.execute("BEGIN IMMEDIATE")
+
+    updated = _persist_lifecycle(store, connection, record)
+
+    assert updated.state is RemediationState.QUARANTINED
+
+    connection.commit()
+
+    _assert_database_integrity(connection)
+
+
+def test_concurrent_lifecycle_transition_serialization(database):
+    connection, store = _prepare_retrieval_fixture(database)
+
+    record = store.get_remediation_record("retrieval-test")
+
+    before = _ownership_inventory(connection)
+
+    stores = (
+        _ownership_store(connection),
+        _ownership_store(connection),
+    )
+
+    barrier = Barrier(2, timeout=15)
+
+    def worker(worker_store):
+        barrier.wait()
+
+        with closing(worker_store._connect()) as worker_connection:
+            worker_connection.execute("BEGIN IMMEDIATE")
+
+            try:
+                result = _persist_lifecycle(
+                    worker_store,
+                    worker_connection,
+                    record,
+                )
+
+                worker_connection.commit()
+
+                return "accepted", result
+
+            except PermissionError as exc:
+                worker_connection.rollback()
+
+                assert "Stale remediation record" in str(exc)
+
+                return "rejected", None
+
+            except BaseException:
+                worker_connection.rollback()
+                raise
+
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        futures = [
+            executor.submit(worker, item)
+            for item in stores
+        ]
+
+        results = [
+            future.result(timeout=30)
+            for future in futures
+        ]
+
+    assert sorted(
+        result[0] for result in results
+    ) == ["accepted", "rejected"]
+
+    current = store.get_remediation_record(
+        record.remediation_id
+    )
+
+    assert current.state is RemediationState.QUARANTINED
+
+    assert len(store.get_remediation_history(
+        record.remediation_id
+    )) == 2
+
+    after = _ownership_inventory(connection)
+
+    for table in (
+        "security_components",
+        "component_operation_claims",
+        "defensive_strategy_revisions",
+        "recovery_journal",
+    ):
+        assert after[table] == before[table]
+
+    _assert_database_integrity(connection)
+
+
+# ============================================================
+# STEP 5D: CONSERVATIVE RECONCILIATION PERSISTENCE
+# ============================================================
+
+def _persist_uncertainty(
+    store,
+    connection,
+    record,
+    sequence=1,
+    **changes,
+):
+    arguments = {
+        "expected_record": record,
+        "expected_sequence": sequence,
+        "actor_id": "reconciliation-regression-operator",
+        "reason": "Controlled uncertain remediation outcome",
+    }
+
+    arguments.update(changes)
+
+    return store._persist_remediation_reconciliation(
+        connection,
+        **arguments,
+    )
+
+
+def _advance_reconciliation_fixture(
+    connection, store, record, count
+):
+    targets = (
+        RemediationState.QUARANTINED,
+        RemediationState.EVIDENCE_PRESERVED,
+        RemediationState.REMEDIATING,
+        RemediationState.VERIFYING,
+    )
+
+    for sequence, target in enumerate(targets[:count], 1):
+        connection.execute("BEGIN IMMEDIATE")
+
+        record = _persist_lifecycle(
+            store,
+            connection,
+            record,
+            sequence=sequence,
+            target=target,
+        )
+
+        connection.commit()
+
+    return record
+
+
+@pytest.mark.parametrize("progression", range(5))
+def test_reconciliation_from_early_lifecycle(database, progression):
+    connection, store = _prepare_retrieval_fixture(database)
+
+    record = store.get_remediation_record("retrieval-test")
+
+    record = _advance_reconciliation_fixture(
+        connection, store, record, progression
+    )
+
+    sequence = progression + 1
+
+    before = _ownership_inventory(connection)
+
+    connection.execute("BEGIN IMMEDIATE")
+
+    updated = _persist_uncertainty(
+        store,
+        connection,
+        record,
+        sequence=sequence,
+    )
+
+    assert connection.in_transaction
+
+    assert updated.state is RemediationState.REQUIRES_RECONCILIATION
+    assert updated.failure_reason
+    assert updated.completed_at is None
+    assert updated.updated_at >= record.updated_at
+
+    assert store.get_remediation_record(
+        record.remediation_id
+    ) == record
+
+    connection.commit()
+
+    history = store.get_remediation_history(
+        record.remediation_id
+    )
+
+    assert len(history) == sequence + 1
+    assert history[-1]["previous_state"] == record.state.value
+    assert history[-1]["new_state"] == "REQUIRES_RECONCILIATION"
+    assert history[-1]["reason"] == updated.failure_reason
+
+    after = _ownership_inventory(connection)
+
+    for table in (
+        "security_components",
+        "recovery_journal",
+        "component_operation_claims",
+        "defensive_strategy_revisions",
+    ):
+        assert before[table] == after[table]
+
+    reopened = _ownership_store(connection)
+
+    assert reopened.get_remediation_record(
+        record.remediation_id
+    ) == updated
+
+    assert reopened.get_operation_restrictions(
+        "active", "target"
+    ) == {"target"}
+
+    _assert_database_integrity(connection)
+
+
+@pytest.mark.parametrize("drift", [
+    "target",
+    "active",
+    "strategy",
+    "target-exhausted",
+])
+def test_reconciliation_preserves_stale_generations(database, drift):
+    connection, store = _prepare_retrieval_fixture(database)
+
+    record = store.get_remediation_record("retrieval-test")
+
+    if drift == "strategy":
+        connection.execute(
+            "UPDATE defensive_strategy_revisions "
+            "SET strategy_generation = strategy_generation + 1, "
+            "configuration_digest = ?",
+            ("b" * 64,),
+        )
+
+    elif drift == "target-exhausted":
+        connection.execute(
+            "UPDATE security_components "
+            "SET component_generation = ? "
+            "WHERE component_id = 'target'",
+            ((1 << 63) - 1,),
+        )
+
+    else:
+        connection.execute(
+            "UPDATE security_components "
+            "SET component_generation = component_generation + 1 "
+            "WHERE component_id = ?",
+            (drift,),
+        )
+
+    before = _ownership_inventory(connection)
+
+    connection.execute("BEGIN IMMEDIATE")
+
+    updated = _persist_uncertainty(store, connection, record)
+
+    connection.commit()
+
+    assert updated.state is RemediationState.REQUIRES_RECONCILIATION
+
+    for field in (
+        "component_generation",
+        "active_component_generation",
+        "strategy_generation",
+    ):
+        assert getattr(updated, field) == getattr(record, field)
+
+    after = _ownership_inventory(connection)
+
+    for table in (
+        "security_components",
+        "component_operation_claims",
+        "defensive_strategy_revisions",
+        "recovery_journal",
+    ):
+        assert after[table] == before[table]
+
+    assert store.get_operation_restrictions(
+        "target"
+    ) == {"target"}
+
+    _assert_database_integrity(connection)
+
+
+@pytest.mark.parametrize("mode", [
+    "no-transaction",
+    "foreign-keys-disabled",
+    "stale-record",
+    "stale-sequence",
+    "missing-claim",
+    "invalid-actor",
+    "invalid-reason",
+    "invalid-sequence",
+    "missing-record",
+    "terminal-record",
+])
+def test_reconciliation_rejects_invalid_prerequisites(database, mode):
+    from dataclasses import replace
+
+    connection, store = _prepare_retrieval_fixture(database)
+
+    record = store.get_remediation_record("retrieval-test")
+
+    changes = {}
+
+    if mode == "foreign-keys-disabled":
+        connection.execute("PRAGMA foreign_keys = OFF")
+
+    elif mode == "stale-record":
+        changes["expected_record"] = replace(
+            record, reason="Different immutable snapshot"
+        )
+
+    elif mode == "stale-sequence":
+        changes["expected_sequence"] = 2
+
+    elif mode == "missing-claim":
+        connection.execute(
+            "DELETE FROM component_operation_claims "
+            "WHERE component_id = 'target'"
+        )
+
+    elif mode == "invalid-actor":
+        changes["actor_id"] = " invalid"
+
+    elif mode == "invalid-reason":
+        changes["reason"] = " "
+
+    elif mode == "invalid-sequence":
+        changes["expected_sequence"] = True
+
+    elif mode == "missing-record":
+        changes["expected_record"] = replace(
+            record, remediation_id="missing"
+        )
+
+    elif mode == "terminal-record":
+        changes["expected_record"] = replace(
+            record,
+            state=RemediationState.FAILED,
+            failure_reason="Controlled terminal snapshot",
+        )
+
+    before = _ownership_inventory(connection)
+
+    if mode != "no-transaction":
+        connection.execute("BEGIN IMMEDIATE")
+
+    exception = (
+        RuntimeError
+        if mode in ("no-transaction", "foreign-keys-disabled")
+        else ValueError
+        if mode.startswith("invalid-")
+        else PermissionError
+    )
+
+    with pytest.raises(exception):
+        _persist_uncertainty(
+            store, connection, record, **changes
+        )
+
+    assert _ownership_inventory(connection) == before
+
+    if mode != "no-transaction":
+        assert connection.in_transaction
+        connection.rollback()
+
+    if mode == "foreign-keys-disabled":
+        connection.execute("PRAGMA foreign_keys = ON")
+
+    _assert_database_integrity(connection)
+
+
+def test_reconciliation_caller_rollback(database):
+    connection, store = _prepare_retrieval_fixture(database)
+
+    record = store.get_remediation_record("retrieval-test")
+
+    before = _ownership_inventory(connection)
+
+    connection.execute("BEGIN IMMEDIATE")
+
+    updated = _persist_uncertainty(store, connection, record)
+
+    assert updated.state is RemediationState.REQUIRES_RECONCILIATION
+    assert connection.in_transaction
+
+    connection.rollback()
+
+    assert _ownership_inventory(connection) == before
+
+    assert store.get_remediation_record(
+        record.remediation_id
+    ) == record
+
+
+def test_reconciliation_replay_preserves_history(database):
+    connection, store = _prepare_retrieval_fixture(database)
+
+    record = store.get_remediation_record("retrieval-test")
+
+    connection.execute("BEGIN IMMEDIATE")
+
+    updated = _persist_uncertainty(store, connection, record)
+
+    connection.commit()
+
+    before = _ownership_inventory(connection)
+
+    connection.execute("BEGIN IMMEDIATE")
+
+    assert _persist_uncertainty(
+        store, connection, updated, sequence=2
+    ) == updated
+
+    assert _ownership_inventory(connection) == before
+
+    with pytest.raises(PermissionError):
+        _persist_uncertainty(
+            store,
+            connection,
+            updated,
+            sequence=2,
+            reason="Replacement reconciliation reason",
+        )
+
+    with pytest.raises(PermissionError):
+        _persist_uncertainty(store, connection, record)
+
+    connection.commit()
+
+    assert _ownership_inventory(connection) == before
+
+    assert len(store.get_remediation_history(
+        record.remediation_id
+    )) == 2
+
+
+@pytest.mark.parametrize("failure", [
+    "journal-ignore",
+    "journal-abort",
+    "history-ignore",
+    "history-abort",
+])
+def test_reconciliation_savepoint_atomicity(database, failure):
+    import sqlite3
+
+    connection, store = _prepare_retrieval_fixture(database)
+
+    record = store.get_remediation_record("retrieval-test")
+
+    table = (
+        "remediation_journal"
+        if failure.startswith("journal")
+        else "remediation_state_history"
+    )
+
+    event = (
+        "UPDATE"
+        if failure.startswith("journal")
+        else "INSERT"
+    )
+
+    action = (
+        "RAISE(IGNORE)"
+        if failure.endswith("ignore")
+        else "RAISE(ABORT, 'controlled reconciliation failure')"
+    )
+
+    connection.execute(
+        f"""
+        CREATE TEMP TRIGGER reconciliation_failure
+        BEFORE {event} ON {table}
+        BEGIN
+            SELECT {action};
+        END
+        """
+    )
+
+    before = _ownership_inventory(connection)
+
+    connection.execute("BEGIN IMMEDIATE")
+
+    exception = (
+        RuntimeError
+        if failure.endswith("ignore")
+        else sqlite3.IntegrityError
+    )
+
+    with pytest.raises(exception):
+        _persist_uncertainty(store, connection, record)
+
+    assert connection.in_transaction
+    assert _ownership_inventory(connection) == before
+
+    connection.commit()
+
+    assert _ownership_inventory(connection) == before
+
+    connection.execute("DROP TRIGGER reconciliation_failure")
+
+    connection.execute("BEGIN IMMEDIATE")
+
+    updated = _persist_uncertainty(store, connection, record)
+
+    connection.commit()
+
+    assert updated.state is RemediationState.REQUIRES_RECONCILIATION
+
+    _assert_database_integrity(connection)
+
+
+def test_concurrent_reconciliation_serialization(database):
+    connection, store = _prepare_retrieval_fixture(database)
+
+    record = store.get_remediation_record("retrieval-test")
+
+    stores = (
+        _ownership_store(connection),
+        _ownership_store(connection),
+    )
+
+    barrier = Barrier(2, timeout=15)
+
+    def worker(worker_store):
+        barrier.wait()
+
+        with closing(worker_store._connect()) as worker_connection:
+            worker_connection.execute("BEGIN IMMEDIATE")
+
+            try:
+                result = _persist_uncertainty(
+                    worker_store, worker_connection, record
+                )
+
+                worker_connection.commit()
+
+                return "accepted", result
+
+            except PermissionError as exc:
+                worker_connection.rollback()
+
+                assert "Stale remediation record" in str(exc)
+
+                return "rejected", None
+
+            except BaseException:
+                worker_connection.rollback()
+                raise
+
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        futures = [
+            executor.submit(worker, item)
+            for item in stores
+        ]
+
+        results = [
+            future.result(timeout=30)
+            for future in futures
+        ]
+
+    assert sorted(
+        result[0] for result in results
+    ) == ["accepted", "rejected"]
+
+    current = store.get_remediation_record(record.remediation_id)
+
+    assert current.state is RemediationState.REQUIRES_RECONCILIATION
+
+    assert len(store.get_remediation_history(
+        record.remediation_id
+    )) == 2
+
+    assert store.get_operation_restrictions(
+        "target"
+    ) == {"target"}
+
+    _assert_database_integrity(connection)
+
+
+# ============================================================
+# STEP 5D: CONTROLLED TERMINAL FAILURE PERSISTENCE
+# ============================================================
+
+def _persist_failure(
+    store,
+    connection,
+    record,
+    sequence=1,
+    **changes,
+):
+    arguments = {
+        "expected_record": record,
+        "expected_sequence": sequence,
+        "context": _lifecycle_context(record),
+        "actor_id": "failure-regression-operator",
+        "reason": "Controlled definitive remediation failure",
+    }
+
+    arguments.update(changes)
+
+    return store._persist_remediation_failure(
+        connection, **arguments
+    )
+
+
+@pytest.mark.parametrize("progression", range(5))
+def test_terminal_failure_from_early_lifecycle(
+    database, progression
+):
+    connection, store = _prepare_retrieval_fixture(database)
+
+    record = store.get_remediation_record("retrieval-test")
+
+    record = _advance_reconciliation_fixture(
+        connection, store, record, progression
+    )
+
+    sequence = progression + 1
+
+    before = _ownership_inventory(connection)
+
+    connection.execute("BEGIN IMMEDIATE")
+
+    failed = _persist_failure(
+        store, connection, record, sequence=sequence
+    )
+
+    assert connection.in_transaction
+    assert failed.state is RemediationState.FAILED
+    assert failed.completed_at is None
+    assert failed.failure_reason
+
+    assert store.get_remediation_record(
+        record.remediation_id
+    ) == record
+
+    connection.commit()
+
+    history = store.get_remediation_history(
+        record.remediation_id
+    )
+
+    assert len(history) == sequence + 1
+    assert history[-1]["new_state"] == "FAILED"
+    assert history[-1]["previous_state"] == record.state.value
+    assert history[-1]["reason"] == failed.failure_reason
+
+    after = _ownership_inventory(connection)
+
+    for table in (
+        "security_components",
+        "recovery_journal",
+        "defensive_strategy_revisions",
+    ):
+        assert after[table] == before[table]
+
+    assert not connection.execute(
+        "SELECT 1 FROM component_operation_claims "
+        "WHERE remediation_id = ?",
+        (record.remediation_id,),
+    ).fetchall()
+
+    target = connection.execute(
+        "SELECT role, status, config_verified "
+        "FROM security_components "
+        "WHERE component_id = 'target'"
+    ).fetchone()
+
+    assert tuple(target) == ("standby", "fenced", 0)
+
+    reopened = _ownership_store(connection)
+
+    assert reopened.get_remediation_record(
+        record.remediation_id
+    ) == failed
+
+    assert reopened.get_operation_restrictions(
+        "target"
+    ) == set()
+
+    # Terminal outcomes remain immutable.
+    connection.execute("BEGIN IMMEDIATE")
+
+    with pytest.raises(PermissionError):
+        _persist_failure(
+            store,
+            connection,
+            failed,
+            sequence=sequence + 1,
+        )
+
+    with pytest.raises(PermissionError):
+        _persist_uncertainty(
+            store,
+            connection,
+            failed,
+            sequence=sequence + 1,
+        )
+
+    connection.rollback()
+
+    assert _ownership_inventory(connection) == after
+
+    _assert_database_integrity(connection)
+
+
+def test_terminal_failure_from_reconciliation(database):
+    connection, store = _prepare_retrieval_fixture(database)
+
+    record = store.get_remediation_record("retrieval-test")
+
+    connection.execute("BEGIN IMMEDIATE")
+
+    uncertain = _persist_uncertainty(
+        store, connection, record
+    )
+
+    connection.commit()
+
+    before = _ownership_inventory(connection)
+
+    connection.execute("BEGIN IMMEDIATE")
+
+    failed = _persist_failure(
+        store, connection, uncertain, sequence=2
+    )
+
+    connection.commit()
+
+    assert failed.state is RemediationState.FAILED
+
+    history = store.get_remediation_history(
+        record.remediation_id
+    )
+
+    assert len(history) == 3
+
+    assert [entry["new_state"] for entry in history] == [
+        "PREPARED",
+        "REQUIRES_RECONCILIATION",
+        "FAILED",
+    ]
+
+    assert history[1]["reason"] == uncertain.failure_reason
+
+    after = _ownership_inventory(connection)
+
+    for table in (
+        "security_components",
+        "recovery_journal",
+        "defensive_strategy_revisions",
+    ):
+        assert after[table] == before[table]
+
+    assert store.get_operation_restrictions(
+        "target"
+    ) == set()
+
+    _assert_database_integrity(connection)
+
+
+@pytest.mark.parametrize("mode", [
+    "no-transaction",
+    "foreign-keys-disabled",
+    "stale-record",
+    "stale-sequence",
+    "missing-claim",
+    "stale-target",
+    "stale-active",
+    "stale-strategy",
+])
+def test_terminal_failure_rejects_invalid_prerequisites(
+    database, mode
+):
+    from dataclasses import replace
+
+    connection, store = _prepare_retrieval_fixture(database)
+
+    record = store.get_remediation_record("retrieval-test")
+
+    changes = {}
+
+    if mode == "foreign-keys-disabled":
+        connection.execute("PRAGMA foreign_keys = OFF")
+
+    elif mode == "stale-record":
+        changes["expected_record"] = replace(
+            record, reason="Different immutable snapshot"
+        )
+
+    elif mode == "stale-sequence":
+        changes["expected_sequence"] = 2
+
+    elif mode == "missing-claim":
+        connection.execute(
+            "DELETE FROM component_operation_claims "
+            "WHERE component_id = 'target'"
+        )
+
+    elif mode in ("stale-target", "stale-active"):
+        component = mode.removeprefix("stale-")
+
+        connection.execute(
+            "UPDATE security_components "
+            "SET component_generation = component_generation + 1 "
+            "WHERE component_id = ?",
+            (component,),
+        )
+
+    elif mode == "stale-strategy":
+        connection.execute(
+            "UPDATE defensive_strategy_revisions "
+            "SET strategy_generation = strategy_generation + 1, "
+            "configuration_digest = ?",
+            ("b" * 64,),
+        )
+
+    before = _ownership_inventory(connection)
+
+    if mode != "no-transaction":
+        connection.execute("BEGIN IMMEDIATE")
+
+    exception = (
+        RuntimeError
+        if mode in ("no-transaction", "foreign-keys-disabled")
+        else PermissionError
+    )
+
+    with pytest.raises(exception):
+        _persist_failure(
+            store, connection, record, **changes
+        )
+
+    assert _ownership_inventory(connection) == before
+
+    if mode != "no-transaction":
+        assert connection.in_transaction
+        connection.rollback()
+
+    if mode == "foreign-keys-disabled":
+        connection.execute("PRAGMA foreign_keys = ON")
+
+    _assert_database_integrity(connection)
+
+
+@pytest.mark.parametrize("failure", [
+    "journal-ignore",
+    "journal-abort",
+    "history-ignore",
+    "history-abort",
+    "release-ignore",
+    "release-abort",
+])
+def test_terminal_failure_savepoint_atomicity(
+    database, failure
+):
+    import sqlite3
+
+    connection, store = _prepare_retrieval_fixture(database)
+
+    record = store.get_remediation_record("retrieval-test")
+
+    operation = failure.split("-", 1)[0]
+
+    event, table = {
+        "journal": ("UPDATE", "remediation_journal"),
+        "history": ("INSERT", "remediation_state_history"),
+        "release": ("DELETE", "component_operation_claims"),
+    }[operation]
+
+    action = (
+        "RAISE(IGNORE)"
+        if failure.endswith("ignore")
+        else "RAISE(ABORT, 'controlled terminal failure')"
+    )
+
+    connection.execute(
+        f"""
+        CREATE TEMP TRIGGER terminal_failure_injection
+        BEFORE {event} ON {table}
+        BEGIN
+            SELECT {action};
+        END
+        """
+    )
+
+    before = _ownership_inventory(connection)
+
+    connection.execute("BEGIN IMMEDIATE")
+
+    exception = (
+        RuntimeError
+        if failure.endswith("ignore")
+        else sqlite3.IntegrityError
+    )
+
+    with pytest.raises(exception):
+        _persist_failure(store, connection, record)
+
+    assert connection.in_transaction
+    assert _ownership_inventory(connection) == before
+
+    connection.commit()
+
+    assert _ownership_inventory(connection) == before
+
+    assert store.get_operation_restrictions(
+        "target"
+    ) == {"target"}
+
+    connection.execute(
+        "DROP TRIGGER terminal_failure_injection"
+    )
+
+    connection.execute("BEGIN IMMEDIATE")
+
+    failed = _persist_failure(store, connection, record)
+
+    connection.commit()
+
+    assert failed.state is RemediationState.FAILED
+
+    _assert_database_integrity(connection)
+
+
+def test_terminal_failure_caller_rollback(database):
+    connection, store = _prepare_retrieval_fixture(database)
+
+    record = store.get_remediation_record("retrieval-test")
+
+    before = _ownership_inventory(connection)
+
+    connection.execute("BEGIN IMMEDIATE")
+
+    failed = _persist_failure(store, connection, record)
+
+    assert failed.state is RemediationState.FAILED
+
+    assert connection.in_transaction
+
+    connection.rollback()
+
+    assert _ownership_inventory(connection) == before
+
+    assert store.get_remediation_record(
+        record.remediation_id
+    ) == record
+
+    assert store.get_operation_restrictions(
+        "target"
+    ) == {"target"}
+
+    _assert_database_integrity(connection)
+
+
+# ============================================================
+# STEP 5E: CROSS-OPERATION SECURITY REGRESSION
+# ============================================================
+
+@pytest.mark.parametrize("operations", [
+    ("failure", "reconciliation"),
+    ("progression", "failure"),
+    ("progression", "reconciliation"),
+])
+def test_competing_acrr_lifecycle_operations(
+    database, operations
+):
+    connection, store = _prepare_retrieval_fixture(database)
+
+    record = store.get_remediation_record("retrieval-test")
+
+    before = _ownership_inventory(connection)
+
+    helpers = {
+        "failure": _persist_failure,
+        "reconciliation": _persist_uncertainty,
+        "progression": _persist_lifecycle,
+    }
+
+    expected_states = {
+        "failure": RemediationState.FAILED,
+        "reconciliation":
+            RemediationState.REQUIRES_RECONCILIATION,
+        "progression": RemediationState.QUARANTINED,
+    }
+
+    stores = (
+        _ownership_store(connection),
+        _ownership_store(connection),
+    )
+
+    barrier = Barrier(2, timeout=15)
+
+    def worker(worker_store, operation):
+        barrier.wait()
+
+        with closing(worker_store._connect()) as worker_connection:
+            worker_connection.execute("BEGIN IMMEDIATE")
+
+            try:
+                result = helpers[operation](
+                    worker_store,
+                    worker_connection,
+                    record,
+                )
+
+                worker_connection.commit()
+
+                return operation, "accepted", result
+
+            except PermissionError as exc:
+                worker_connection.rollback()
+
+                assert "Stale remediation record" in str(exc)
+
+                return operation, "rejected", None
+
+            except BaseException:
+                worker_connection.rollback()
+                raise
+
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        futures = [
+            executor.submit(worker, item, operation)
+            for item, operation in zip(stores, operations)
+        ]
+
+        results = [
+            future.result(timeout=30)
+            for future in futures
+        ]
+
+    accepted = [
+        item for item in results
+        if item[1] == "accepted"
+    ]
+
+    rejected = [
+        item for item in results
+        if item[1] == "rejected"
+    ]
+
+    assert len(accepted) == 1
+    assert len(rejected) == 1
+
+    winning_operation, _, winning_record = accepted[0]
+
+    current = store.get_remediation_record(
+        record.remediation_id
+    )
+
+    assert current == winning_record
+
+    assert current.state is expected_states[
+        winning_operation
+    ]
+
+    history = store.get_remediation_history(
+        record.remediation_id
+    )
+
+    assert len(history) == 2
+
+    assert history[0]["new_state"] == "PREPARED"
+    assert history[1]["previous_state"] == "PREPARED"
+    assert history[1]["new_state"] == current.state.value
+    assert history[1]["transition_sequence"] == 2
+
+    after = _ownership_inventory(connection)
+
+    for table in (
+        "security_components",
+        "recovery_journal",
+        "defensive_strategy_revisions",
+    ):
+        assert after[table] == before[table]
+
+    if winning_operation == "failure":
+        assert store.get_operation_restrictions(
+            "target"
+        ) == set()
+
+        assert not connection.execute(
+            "SELECT 1 FROM component_operation_claims "
+            "WHERE remediation_id = ?",
+            (record.remediation_id,),
+        ).fetchall()
+
+    else:
+        assert store.get_operation_restrictions(
+            "target"
+        ) == {"target"}
+
+        assert (
+            after["component_operation_claims"]
+            == before["component_operation_claims"]
+        )
+
+    reopened = _ownership_store(connection)
+
+    assert reopened.get_remediation_record(
+        record.remediation_id
+    ) == current
+
+    assert reopened.get_remediation_history(
+        record.remediation_id
+    ) == history
+
+    assert reopened.get_operation_restrictions(
+        "target"
+    ) == (
+        set()
+        if winning_operation == "failure"
+        else {"target"}
+    )
+
+    _assert_database_integrity(connection)
+
+
+@pytest.mark.parametrize(
+    "component_id, assignments",
+    [
+        ("target", "status = 'compromised'"),
+        ("target", "status = 'suspected_compromise'"),
+        ("target", "status = 'unavailable'"),
+        ("target", "status = 'degraded'"),
+        ("active", "status = 'degraded'"),
+        ("active", "status = 'unavailable'"),
+        ("active", "config_verified = 0"),
+    ],
+)
+def test_unsafe_baseline_retains_remediation_ownership(
+    database, component_id, assignments
+):
+    connection, store = _prepare_retrieval_fixture(database)
+
+    record = store.get_remediation_record("retrieval-test")
+
+    # Simulate a changed authoritative database snapshot.
+    # These are controlled test fixtures, not runtime mutations.
+    connection.execute(
+        f"UPDATE security_components SET {assignments} "
+        "WHERE component_id = ?",
+        (component_id,),
+    )
+
+    before = _ownership_inventory(connection)
+
+    connection.execute("BEGIN IMMEDIATE")
+
+    with pytest.raises(
+        PermissionError,
+        match="Remediation component baseline mismatch",
+    ):
+        _persist_failure(store, connection, record)
+
+    assert connection.in_transaction
+
+    assert _ownership_inventory(connection) == before
+
+    connection.commit()
+
+    assert _ownership_inventory(connection) == before
+
+    assert store.get_remediation_record(
+        record.remediation_id
+    ) == record
+
+    assert len(store.get_remediation_history(
+        record.remediation_id
+    )) == 1
+
+    assert store.get_operation_restrictions(
+        "target"
+    ) == {"target"}
+
+    # Although terminal release is unsafe, conservative
+    # recording of uncertainty must remain available.
+    connection.execute("BEGIN IMMEDIATE")
+
+    uncertain = _persist_uncertainty(
+        store, connection, record
+    )
+
+    connection.commit()
+
+    assert (
+        uncertain.state
+        is RemediationState.REQUIRES_RECONCILIATION
+    )
+
+    after = _ownership_inventory(connection)
+
+    for table in (
+        "security_components",
+        "recovery_journal",
+        "defensive_strategy_revisions",
+        "component_operation_claims",
+    ):
+        assert after[table] == before[table]
+
+    reopened = _ownership_store(connection)
+
+    assert reopened.get_remediation_record(
+        record.remediation_id
+    ) == uncertain
+
+    assert reopened.get_operation_restrictions(
+        "target"
+    ) == {"target"}
+
+    _assert_database_integrity(connection)
+
+
+def test_failure_rejection_preserves_uncertain_operation(database):
+    connection, store = _prepare_retrieval_fixture(database)
+
+    record = store.get_remediation_record("retrieval-test")
+
+    connection.execute("BEGIN IMMEDIATE")
+
+    uncertain = _persist_uncertainty(
+        store, connection, record
+    )
+
+    connection.commit()
+
+    connection.execute(
+        "UPDATE security_components "
+        "SET component_generation = component_generation + 1 "
+        "WHERE component_id = 'target'"
+    )
+
+    before = _ownership_inventory(connection)
+
+    connection.execute("BEGIN IMMEDIATE")
+
+    with pytest.raises(PermissionError):
+        _persist_failure(
+            store,
+            connection,
+            uncertain,
+            sequence=2,
+        )
+
+    assert connection.in_transaction
+    assert _ownership_inventory(connection) == before
+
+    connection.commit()
+
+    assert _ownership_inventory(connection) == before
+
+    reopened = _ownership_store(connection)
+
+    assert reopened.get_remediation_record(
+        record.remediation_id
+    ) == uncertain
+
+    assert len(reopened.get_remediation_history(
+        record.remediation_id
+    )) == 2
+
+    assert reopened.get_operation_restrictions(
+        "target"
+    ) == {"target"}
+
+    _assert_database_integrity(connection)
+
+
+# ============================================================
+# STEP 5E: HISTORICAL LIFECYCLE AND READBACK SECURITY
+# ============================================================
+
+def _seed_later_lifecycle_history(
+    connection, store, record, targets
+):
+    """Create synthetic later-state histories in test databases.
+
+    This fixture does not establish operational approval,
+    verification evidence or reintegration authorization.
+    """
+    from datetime import datetime, timezone
+
+    for target in targets:
+        current = record
+
+        sequence = len(
+            store.get_remediation_history(
+                current.remediation_id
+            )
+        )
+
+        timestamp = max(
+            datetime.now(timezone.utc),
+            current.updated_at,
+        ).isoformat()
+
+        reason = "Synthetic later lifecycle fixture"
+
+        connection.execute("BEGIN IMMEDIATE")
+
+        try:
+            cursor = connection.execute(
+                """
+                UPDATE remediation_journal
+                SET state = ?,
+                    updated_at = ?,
+                    failure_reason = NULL
+                WHERE remediation_id = ?
+                  AND state = ?
+                """,
+                (
+                    target.value,
+                    timestamp,
+                    current.remediation_id,
+                    current.state.value,
+                ),
+            )
+
+            assert cursor.rowcount == 1
+
+            cursor = connection.execute(
+                """
+                INSERT INTO remediation_state_history (
+                    remediation_id,
+                    transition_sequence,
+                    previous_state,
+                    new_state,
+                    reason,
+                    actor_id,
+                    created_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    current.remediation_id,
+                    sequence + 1,
+                    current.state.value,
+                    target.value,
+                    reason,
+                    "synthetic-history-fixture",
+                    timestamp,
+                ),
+            )
+
+            assert cursor.rowcount == 1
+
+            record, history = (
+                store._read_validated_remediation(
+                    connection,
+                    current.remediation_id,
+                )
+            )
+
+            assert record.state is target
+            assert len(history) == sequence + 1
+
+            connection.commit()
+
+        except BaseException:
+            connection.rollback()
+            raise
+
+    return record
+
+
+@pytest.mark.parametrize("scenario", [
+    "approval-current",
+    "reintegration-current",
+    "approval-returned-to-verifying",
+    "reintegration-reconciliation",
+])
+def test_later_history_blocks_terminal_failure(
+    database, scenario
+):
+    connection, store = _prepare_retrieval_fixture(database)
+
+    record = store.get_remediation_record("retrieval-test")
+
+    record = _advance_reconciliation_fixture(
+        connection, store, record, 4
+    )
+
+    assert record.state is RemediationState.VERIFYING
+
+    targets = [RemediationState.AWAITING_APPROVAL]
+
+    if scenario in (
+        "reintegration-current",
+        "reintegration-reconciliation",
+    ):
+        targets.append(RemediationState.REINTEGRATING)
+
+    elif scenario == "approval-returned-to-verifying":
+        targets.append(RemediationState.VERIFYING)
+
+    record = _seed_later_lifecycle_history(
+        connection,
+        store,
+        record,
+        targets,
+    )
+
+    if scenario == "reintegration-reconciliation":
+        sequence = len(
+            store.get_remediation_history(
+                record.remediation_id
+            )
+        )
+
+        connection.execute("BEGIN IMMEDIATE")
+
+        record = _persist_uncertainty(
+            store,
+            connection,
+            record,
+            sequence=sequence,
+        )
+
+        connection.commit()
+
+    history = store.get_remediation_history(
+        record.remediation_id
+    )
+
+    sequence = len(history)
+
+    before = _ownership_inventory(connection)
+
+    connection.execute("BEGIN IMMEDIATE")
+
+    expected_message = (
+        "outside terminal failure scope"
+        if scenario in (
+            "approval-current",
+            "reintegration-current",
+        )
+        else "history exceeds terminal failure scope"
+    )
+
+    with pytest.raises(
+        PermissionError,
+        match=expected_message,
+    ):
+        _persist_failure(
+            store,
+            connection,
+            record,
+            sequence=sequence,
+        )
+
+    assert connection.in_transaction
+
+    assert _ownership_inventory(connection) == before
+
+    connection.commit()
+
+    assert _ownership_inventory(connection) == before
+
+    reopened = _ownership_store(connection)
+
+    assert reopened.get_remediation_record(
+        record.remediation_id
+    ) == record
+
+    assert reopened.get_remediation_history(
+        record.remediation_id
+    ) == history
+
+    assert reopened.get_operation_restrictions(
+        "target"
+    ) == {"target"}
+
+    _assert_database_integrity(connection)
+
+
+@pytest.mark.parametrize("operation", [
+    "progression",
+    "reconciliation",
+    "failure",
+])
+def test_authoritative_readback_failure_rolls_back(
+    database, operation, monkeypatch
+):
+    connection, store = _prepare_retrieval_fixture(database)
+
+    record = store.get_remediation_record("retrieval-test")
+
+    before = _ownership_inventory(connection)
+
+    helpers = {
+        "progression": _persist_lifecycle,
+        "reconciliation": _persist_uncertainty,
+        "failure": _persist_failure,
+    }
+
+    original_reader = store._read_validated_remediation
+
+    calls = []
+
+    def injected_reader(active_connection, remediation_id):
+        result = original_reader(
+            active_connection,
+            remediation_id,
+        )
+
+        calls.append(remediation_id)
+
+        if len(calls) == 2:
+            # Fail after the journal and history writes.
+            # For terminal failure, claim release has also
+            # occurred inside the enclosing savepoint.
+            raise RuntimeError(
+                "Injected authoritative readback failure"
+            )
+
+        return result
+
+    connection.execute("BEGIN IMMEDIATE")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(
+            store,
+            "_read_validated_remediation",
+            injected_reader,
+        )
+
+        with pytest.raises(
+            RuntimeError,
+            match="Injected authoritative readback failure",
+        ):
+            helpers[operation](
+                store,
+                connection,
+                record,
+            )
+
+    assert len(calls) == 2
+
+    assert connection.in_transaction
+
+    assert _ownership_inventory(connection) == before
+
+    # A helper-level failure must remain atomic even if
+    # the caller subsequently commits its transaction.
+    connection.commit()
+
+    assert _ownership_inventory(connection) == before
+
+    reopened = _ownership_store(connection)
+
+    assert reopened.get_remediation_record(
+        record.remediation_id
+    ) == record
+
+    assert len(reopened.get_remediation_history(
+        record.remediation_id
+    )) == 1
+
+    assert reopened.get_operation_restrictions(
+        "target"
+    ) == {"target"}
+
+    _assert_database_integrity(connection)
+
+    # Confirm that an ordinary retry succeeds after
+    # removal of the controlled fault.
+    connection.execute("BEGIN IMMEDIATE")
+
+    updated = helpers[operation](
+        store,
+        connection,
+        record,
+    )
+
+    connection.commit()
+
+    expected = {
+        "progression": RemediationState.QUARANTINED,
+        "reconciliation":
+            RemediationState.REQUIRES_RECONCILIATION,
+        "failure": RemediationState.FAILED,
+    }
+
+    assert updated.state is expected[operation]
+
+    assert len(store.get_remediation_history(
+        record.remediation_id
+    )) == 2
+
+    _assert_database_integrity(connection)
+
+
+def test_reconciliation_failure_reason_consistency(database):
+    import sqlite3
+
+    connection, store = _prepare_retrieval_fixture(database)
+
+    record = store.get_remediation_record("retrieval-test")
+
+    connection.execute("BEGIN IMMEDIATE")
+
+    uncertain = _persist_uncertainty(
+        store,
+        connection,
+        record,
+    )
+
+    connection.commit()
+
+    history = store.get_remediation_history(
+        record.remediation_id
+    )
+
+    assert history[-1]["reason"] == uncertain.failure_reason
+
+    before = _ownership_inventory(connection)
+
+    # Deliberately create inconsistent metadata in an
+    # isolated test database, never in the runtime DB.
+    try:
+        connection.execute(
+            """
+            UPDATE remediation_journal
+            SET failure_reason = ?
+            WHERE remediation_id = ?
+            """,
+            (
+                "Inconsistent replacement failure reason",
+                record.remediation_id,
+            ),
+        )
+
+    except sqlite3.IntegrityError:
+        # Schema-level prevention also satisfies the
+        # consistency requirement.
+        assert _ownership_inventory(connection) == before
+        assert store.get_remediation_record(
+            record.remediation_id
+        ) == uncertain
+
+        return
+
+    try:
+        with pytest.raises(RuntimeError):
+            store.get_remediation_record(
+                record.remediation_id
+            )
+
+        with pytest.raises(RuntimeError):
+            store.get_remediation_history(
+                record.remediation_id
+            )
+
+    finally:
+        connection.execute(
+            """
+            UPDATE remediation_journal
+            SET failure_reason = ?
+            WHERE remediation_id = ?
+            """,
+            (
+                uncertain.failure_reason,
+                record.remediation_id,
+            ),
+        )
+
+    assert _ownership_inventory(connection) == before
+
+    assert store.get_operation_restrictions(
+        "target"
+    ) == {"target"}
+
+    _assert_database_integrity(connection)
+
+
+# ============================================================
+# STEP 5E: TERMINAL FAILURE REASON CONSISTENCY
+# ============================================================
+
+def test_terminal_failure_reason_consistency(database):
+    import sqlite3
+
+    connection, store = _prepare_retrieval_fixture(database)
+
+    record = store.get_remediation_record("retrieval-test")
+
+    connection.execute("BEGIN IMMEDIATE")
+
+    failed = _persist_failure(
+        store,
+        connection,
+        record,
+    )
+
+    connection.commit()
+
+    assert failed.state is RemediationState.FAILED
+
+    history = store.get_remediation_history(
+        record.remediation_id
+    )
+
+    assert history[-1]["reason"] == failed.failure_reason
+
+    assert store.get_operation_restrictions(
+        "target"
+    ) == set()
+
+    before = _ownership_inventory(connection)
+
+    try:
+        connection.execute(
+            """
+            UPDATE remediation_journal
+            SET failure_reason = ?
+            WHERE remediation_id = ?
+            """,
+            (
+                "Inconsistent terminal failure reason",
+                record.remediation_id,
+            ),
+        )
+
+    except sqlite3.IntegrityError:
+        assert _ownership_inventory(connection) == before
+
+        assert store.get_remediation_record(
+            record.remediation_id
+        ) == failed
+
+        return
+
+    try:
+        corrupted = _ownership_inventory(connection)
+
+        with pytest.raises(
+            RuntimeError,
+            match="Invalid durable remediation journal or history",
+        ):
+            store.get_remediation_record(
+                record.remediation_id
+            )
+
+        with pytest.raises(
+            RuntimeError,
+            match="Invalid durable remediation journal or history",
+        ):
+            store.get_remediation_history(
+                record.remediation_id
+            )
+
+        assert _ownership_inventory(connection) == corrupted
+
+    finally:
+        connection.execute(
+            """
+            UPDATE remediation_journal
+            SET failure_reason = ?
+            WHERE remediation_id = ?
+            """,
+            (
+                failed.failure_reason,
+                record.remediation_id,
+            ),
+        )
+
+    assert _ownership_inventory(connection) == before
+
+    reopened = _ownership_store(connection)
+
+    assert reopened.get_remediation_record(
+        record.remediation_id
+    ) == failed
+
+    assert reopened.get_remediation_history(
+        record.remediation_id
+    ) == history
+
+    assert reopened.get_operation_restrictions(
+        "target"
+    ) == set()
+
+    _assert_database_integrity(connection)
