@@ -727,25 +727,88 @@ def test_get_recovery_records_rejects_invalid_state(event_store):
         event_store.get_recovery_records(state="INVALID")
 
 
-def test_update_recovery_state_completes_prepared_record(event_store):
-    event_store.create_recovery_record(
-        recovery_id="recovery-complete-001",
-        active_component_id="firewall-01",
-        standby_component_id="firewall-02",
+
+def _prepare_validated_recovery(event_store, recovery_id):
+    active = SecurityComponent(
+        component_id="firewall-01",
+        formation=Formation.PRIMARY,
+        layer_id=1,
+        function="firewall",
+        role=ComponentRole.ACTIVE,
+        status=ComponentStatus.UNAVAILABLE,
+        config_verified=True,
+    )
+    standby = SecurityComponent(
+        component_id="firewall-02",
+        formation=Formation.PRIMARY,
+        layer_id=1,
+        function="firewall",
+        role=ComponentRole.STANDBY,
+        status=ComponentStatus.HEALTHY,
+        standby_for="firewall-01",
+        config_verified=True,
+    )
+    assert event_store.store_components([active, standby]) is True
+    assert event_store.create_recovery_record(
+        recovery_id=recovery_id,
+        active_component_id=active.component_id,
+        standby_component_id=standby.component_id,
         formation="primary",
         layer_id=1,
         previous_status="unavailable",
-        reason="Testing successful recovery",
-    )
+        reason="Validated recovery transition test",
+        expected_snapshots=(active, standby),
+    ) is True
+    return active, standby
 
-    result = event_store.update_recovery_state(
-        "recovery-complete-001",
-        "COMPLETED",
-    )
 
-    record = event_store.get_recovery_record("recovery-complete-001")
+def _finish_validated_recovery(event_store, recovery_id, pair, state):
+    from dataclasses import replace
 
-    assert result is True
+    active, standby = pair
+    before = event_store.get_components()
+    journal = event_store.get_recovery_record(recovery_id)
+
+    with pytest.raises(ValueError, match="Invalid recovery transition"):
+        event_store.update_recovery_state(recovery_id, state)
+
+    assert event_store.get_components() == before
+    assert event_store.get_recovery_record(recovery_id) == journal
+
+    old, new = replace(active), replace(standby)
+    if state == "COMPLETED":
+        old.role = ComponentRole.STANDBY
+        old.standby_for = new.component_id
+        new.role = ComponentRole.ACTIVE
+        new.standby_for = None
+
+    assert event_store.persist_component_transition(
+        recovery_id, (old, new), state,
+        expected_snapshots=pair,
+    ) is True
+
+    rows = {
+        row["component_id"]: row
+        for row in event_store.get_components()
+    }
+    for component in (old, new):
+        row = rows[component.component_id]
+        assert row["role"] == component.role.value
+        assert row["standby_for"] == component.standby_for
+        assert row["status"] == component.status.value
+        assert row["config_verified"] is component.config_verified
+        assert row["component_generation"] == component.component_generation
+        assert component.component_generation == int(state == "COMPLETED")
+
+    assert event_store.get_recovery_record(recovery_id)["state"] == state
+    return old, new
+
+
+def test_update_recovery_state_completes_prepared_record(event_store):
+    recovery_id = "recovery-complete-001"
+    pair = _prepare_validated_recovery(event_store, recovery_id)
+    _finish_validated_recovery(event_store, recovery_id, pair, "COMPLETED")
+    record = event_store.get_recovery_record(recovery_id)
     assert record["state"] == "COMPLETED"
     assert record["updated_at"]
 
@@ -762,61 +825,27 @@ def test_update_recovery_state_allows_valid_transitions(
     event_store,
     new_state,
 ):
-    event_store.create_recovery_record(
-        recovery_id=f"recovery-transition-{new_state}",
-        active_component_id="firewall-01",
-        standby_component_id="firewall-02",
-        formation="primary",
-        layer_id=1,
-        previous_status="healthy",
-        reason="Testing valid transitions",
-    )
-
-    result = event_store.update_recovery_state(
-        f"recovery-transition-{new_state}",
-        new_state,
-    )
-
-    assert result is True
-    assert (
-        event_store.get_recovery_record(
-            f"recovery-transition-{new_state}"
-        )["state"]
-        == new_state
-    )
+    recovery_id = f"recovery-transition-{new_state}"
+    pair = _prepare_validated_recovery(event_store, recovery_id)
+    if new_state == "REQUIRES_RECONCILIATION":
+        before = event_store.get_components()
+        assert event_store.update_recovery_state(recovery_id, new_state) is True
+        assert event_store.get_components() == before
+    else:
+        _finish_validated_recovery(event_store, recovery_id, pair, new_state)
+    assert event_store.get_recovery_record(recovery_id)["state"] == new_state
 
 
 def test_update_recovery_state_is_idempotent(event_store):
-    event_store.create_recovery_record(
-        recovery_id="recovery-idempotent",
-        active_component_id="firewall-01",
-        standby_component_id="firewall-02",
-        formation="primary",
-        layer_id=1,
-        previous_status="healthy",
-        reason="Testing idempotency",
-    )
-
-    assert event_store.update_recovery_state(
-        "recovery-idempotent",
-        "COMPLETED",
-    ) is True
-
-    completed_record = event_store.get_recovery_record(
-        "recovery-idempotent"
-    )
-
-    assert event_store.update_recovery_state(
-        "recovery-idempotent",
-        "COMPLETED",
-    ) is True
-
-    repeated_record = event_store.get_recovery_record(
-        "recovery-idempotent"
-    )
-
-    assert repeated_record["state"] == "COMPLETED"
-    assert repeated_record["updated_at"] == completed_record["updated_at"]
+    recovery_id = "recovery-idempotent"
+    pair = _prepare_validated_recovery(event_store, recovery_id)
+    _finish_validated_recovery(event_store, recovery_id, pair, "COMPLETED")
+    completed_record = event_store.get_recovery_record(recovery_id)
+    components = event_store.get_components()
+    assert event_store.update_recovery_state(recovery_id, "COMPLETED") is True
+    repeated_record = event_store.get_recovery_record(recovery_id)
+    assert repeated_record == completed_record
+    assert event_store.get_components() == components
 
 
 @pytest.mark.parametrize(
@@ -834,27 +863,18 @@ def test_update_recovery_state_rejects_terminal_transitions(
     requested_state,
 ):
     recovery_id = f"recovery-terminal-{initial_state}"
-
-    event_store.create_recovery_record(
-        recovery_id=recovery_id,
-        active_component_id="firewall-01",
-        standby_component_id="firewall-02",
-        formation="primary",
-        layer_id=1,
-        previous_status="healthy",
-        reason="Testing terminal-state protection",
-    )
-
-    event_store.update_recovery_state(recovery_id, initial_state)
-
+    pair = _prepare_validated_recovery(event_store, recovery_id)
+    if initial_state == "REQUIRES_RECONCILIATION":
+        assert event_store.update_recovery_state(recovery_id, initial_state) is True
+    else:
+        _finish_validated_recovery(event_store, recovery_id, pair, initial_state)
+    before = event_store.get_components()
+    journal = event_store.get_recovery_record(recovery_id)
     with pytest.raises(ValueError):
-        event_store.update_recovery_state(
-            recovery_id,
-            requested_state,
-        )
-
-    record = event_store.get_recovery_record(recovery_id)
-    assert record["state"] == initial_state
+        event_store.update_recovery_state(recovery_id, requested_state)
+    assert event_store.get_recovery_record(recovery_id) == journal
+    assert journal["state"] == initial_state
+    assert event_store.get_components() == before
 
 
 def test_update_recovery_state_returns_false_for_unknown_id(event_store):
@@ -1049,21 +1069,34 @@ def test_store_components_rolls_back_on_database_write_failure(
         def __init__(self, connection):
             self.connection = connection
 
-        def execute(self, sql, parameters=()):
-            return self.connection.execute(sql, parameters)
+        @property
+        def in_transaction(self):
+            return self.connection.in_transaction
 
-        def executemany(self, sql, parameters):
+        def execute(self, sql, parameters=()):
             nonlocal write_count
 
-            for record in parameters:
+            if sql.lstrip().upper().startswith(
+                "INSERT INTO SECURITY_COMPONENTS"
+            ):
                 write_count += 1
 
                 if write_count == 2:
+                    assert self.connection.in_transaction
+
+                    # Confirm the first insertion really occurred
+                    # before injecting the second-write failure.
+                    count = self.connection.execute(
+                        "SELECT COUNT(*) FROM security_components"
+                    ).fetchone()[0]
+
+                    assert count == 1
+
                     raise sqlite3.OperationalError(
                         "Simulated failure after first batch insert."
                     )
 
-                self.connection.execute(sql, record)
+            return self.connection.execute(sql, parameters)
 
         def commit(self):
             return self.connection.commit()
@@ -1088,6 +1121,10 @@ def test_store_components_rolls_back_on_database_write_failure(
 
     assert write_count == 2
     assert event_store.get_components() == []
+    assert active.component_generation == 0
+    assert standby.component_generation == 0
+    assert active.config_verified is True
+    assert standby.config_verified is True
 
 
 
@@ -1161,8 +1198,23 @@ def create_test_recovery_record(event_store):
     )
 
 
+def create_persisted_test_recovery_record(event_store):
+    active = create_test_component()
+    active.status = ComponentStatus.UNAVAILABLE
+
+    standby = create_test_standby_component()
+
+    assert event_store.store_components(
+        [active, standby],
+        allow_update=False,
+    ) is True
+
+    assert create_test_recovery_record(event_store) is True
+
+
+
 def test_persist_component_transition_completed(event_store):
-    create_test_recovery_record(event_store)
+    create_persisted_test_recovery_record(event_store)
 
     old_active = create_test_component()
     old_active.role = ComponentRole.STANDBY
@@ -1198,9 +1250,19 @@ def test_persist_component_transition_completed(event_store):
     assert records["primary-firewall-standby"]["role"] == "active"
     assert records["primary-firewall-standby"]["standby_for"] is None
 
+    assert records["primary-firewall"]["component_generation"] == 1
+    assert records["primary-firewall-standby"]["component_generation"] == 1
+
+    assert old_active.component_generation == 1
+    assert new_active.component_generation == 1
+
+    assert records["primary-firewall"]["config_verified"] is True
+    assert records["primary-firewall-standby"]["config_verified"] is True
+
 
 def test_persist_component_transition_aborted(event_store):
-    create_test_recovery_record(event_store)
+    create_persisted_test_recovery_record(event_store)
+    before = event_store.get_components()
 
     old_active = create_test_component()
     old_active.status = ComponentStatus.UNAVAILABLE
@@ -1226,6 +1288,14 @@ def test_persist_component_transition_aborted(event_store):
 
     assert records["primary-firewall"]["role"] == "active"
     assert records["primary-firewall-standby"]["role"] == "standby"
+
+    assert event_store.get_components() == before
+
+    assert old_active.component_generation == 0
+    assert standby.component_generation == 0
+
+    assert records["primary-firewall"]["component_generation"] == 0
+    assert records["primary-firewall-standby"]["component_generation"] == 0
 
 
 def test_persist_component_transition_rejects_wrong_component_ids(
@@ -1285,7 +1355,11 @@ def test_persist_component_transition_rolls_back_on_database_write_failure(
 ):
     import sqlite3
 
-    create_test_recovery_record(event_store)
+    create_persisted_test_recovery_record(event_store)
+    before = event_store.get_components()
+    journal_before = event_store.get_recovery_record(
+        "recovery-component-001"
+    )
 
     old_active = create_test_component()
     old_active.role = ComponentRole.STANDBY
@@ -1307,11 +1381,25 @@ def test_persist_component_transition_rolls_back_on_database_write_failure(
             nonlocal write_count
 
             if sql.lstrip().upper().startswith(
-                "INSERT INTO SECURITY_COMPONENTS"
+                "UPDATE SECURITY_COMPONENTS"
             ):
                 write_count += 1
 
                 if write_count == 2:
+                    assert self.connection.in_transaction
+
+                    first_write = self.connection.execute(
+                        """
+                        SELECT role, component_generation
+                        FROM security_components
+                        WHERE component_id = ?
+                        """,
+                        ("primary-firewall",),
+                    ).fetchone()
+
+                    assert first_write["role"] == "standby"
+                    assert first_write["component_generation"] == 1
+
                     raise sqlite3.OperationalError(
                         "Simulated second component write failure."
                     )
@@ -1345,13 +1433,21 @@ def test_persist_component_transition_rolls_back_on_database_write_failure(
 
     assert write_count == 2
 
-    assert event_store.get_components() == []
+    assert event_store.get_components() == before
 
     journal = event_store.get_recovery_record(
         "recovery-component-001"
     )
 
     assert journal["state"] == "PREPARED"
+
+    assert journal == journal_before
+
+    assert old_active.component_generation == 0
+    assert new_active.component_generation == 0
+
+    assert old_active.config_verified is True
+    assert new_active.config_verified is True
 
 
 def test_persist_component_transition_rejects_wrong_layer(
@@ -1485,30 +1581,34 @@ def test_terminal_recovery_releases_component_ownership(
     event_store,
     terminal_state,
 ):
-    event_store.create_recovery_record(
-        recovery_id="recovery-release-001",
-        active_component_id="firewall-01",
-        standby_component_id="firewall-02",
-        formation="primary",
-        layer_id=1,
-        previous_status="healthy",
-        reason="Testing ownership release",
+    recovery_id = "recovery-release-001"
+    pair = _prepare_validated_recovery(event_store, recovery_id)
+    old, new = _finish_validated_recovery(
+        event_store, recovery_id, pair, terminal_state
     )
 
-    assert event_store.update_recovery_state(
-        "recovery-release-001",
-        terminal_state,
-    ) is True
+    if terminal_state == "COMPLETED":
+        active, standby = new, old
+        active.status = ComponentStatus.UNAVAILABLE
+        standby.status = ComponentStatus.HEALTHY
+        assert event_store.store_components(
+            [active, standby], allow_update=True
+        ) is True
+    else:
+        active, standby = old, new
 
     assert event_store.create_recovery_record(
         recovery_id="recovery-release-002",
-        active_component_id="firewall-01",
-        standby_component_id="firewall-02",
+        active_component_id=active.component_id,
+        standby_component_id=standby.component_id,
         formation="primary",
         layer_id=1,
-        previous_status="healthy",
-        reason="Testing ownership reuse",
+        previous_status="unavailable",
+        reason="Validated ownership reuse",
+        expected_snapshots=(active, standby),
     ) is True
+    assert event_store.get_recovery_record(recovery_id)["state"] == terminal_state
+    assert event_store.get_recovery_record("recovery-release-002")["state"] == "PREPARED"
 
 
 def test_reconciliation_required_recovery_retains_component_ownership(

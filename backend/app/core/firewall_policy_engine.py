@@ -46,6 +46,25 @@ class FirewallPolicyEngine:
         ):
             raise ValueError("A valid component manager is required.")
 
+
+        for method in (
+            "get_component_snapshot",
+            "assert_recovery_unrestricted",
+        ):
+            if not callable(getattr(component_manager, method, None)):
+                raise ValueError("Invalid component manager dependency.")
+
+        manager_lock = getattr(component_manager, "_lock", None)
+        if (
+            not callable(getattr(manager_lock, "__enter__", None))
+            or not callable(getattr(manager_lock, "__exit__", None))
+        ):
+            raise ValueError("Invalid component manager synchronization.")
+
+        manager_store = getattr(component_manager, "event_store", None)
+        if manager_store is not None and manager_store is not event_store:
+            raise ValueError("Component persistence store mismatch.")
+
         required_store_methods = (
             "create_firewall_action_record",
             "append_firewall_action_transition",
@@ -111,9 +130,33 @@ class FirewallPolicyEngine:
         if strategy.formation not in ("primary", "secondary"):
             raise PermissionError("Invalid strategy formation.")
 
-        component = self.component_manager.get_component(component_id)
+        return FirewallPolicyEngine._authorize_component_identity(
+            self, strategy.formation, component_id
+        )
 
-        expected_formation = Formation(strategy.formation)
+    def _authorize_component_identity(self, formation, component_id):
+        """Check current component eligibility independently of strategy."""
+        self._validate_identifier(component_id, "component ID")
+
+        if formation not in ("primary", "secondary"):
+            raise PermissionError("Invalid component formation.")
+
+        # Check recovery restrictions and capture the component
+        # snapshot under the same manager synchronization boundary.
+
+        with self.component_manager._lock:
+
+            self.component_manager.assert_recovery_unrestricted(
+                component_id
+            )
+
+            component = (
+                self.component_manager.get_component_snapshot(
+                    component_id
+                )
+            )
+
+        expected_formation = Formation(formation)
 
         if component.layer_id != self.LAYER_ID:
             raise PermissionError("Component does not belong to Layer 1.")
@@ -261,7 +304,7 @@ class FirewallPolicyEngine:
         No firewall operation is performed.
         """
 
-        with self._lock:
+        with self.component_manager._lock, self._lock:
             self._validate_identifier(action_id, "action ID")
             self._validate_identifier(policy_id, "policy ID")
             self._validate_identifier(component_id, "component ID")
@@ -330,7 +373,7 @@ class FirewallPolicyEngine:
     def approve_action(self, action_id, operator_id):
         """Record explicit human approval."""
 
-        with self._lock:
+        with self.component_manager._lock, self._lock:
             self._validate_identifier(action_id, "action ID")
             self._validate_identifier(operator_id, "operator ID")
 
@@ -343,6 +386,11 @@ class FirewallPolicyEngine:
 
             if history[-1]["state"] != "PROPOSED":
                 raise ValueError("Only proposed actions can be approved.")
+
+            self._authorize_component_identity(
+                history[-1]["formation"],
+                history[-1]["component_id"],
+            )
 
             audit_written = self.event_store.append_firewall_action_transition(
                 action_id,
@@ -366,7 +414,7 @@ class FirewallPolicyEngine:
         This method deliberately does not execute host firewall commands.
         """
 
-        with self._lock:
+        with self.component_manager._lock, self._lock:
             self._validate_identifier(action_id, "action ID")
 
             history = self.event_store.get_firewall_action_history(
@@ -380,6 +428,11 @@ class FirewallPolicyEngine:
                 raise PermissionError(
                     "Human approval is required before application."
                 )
+
+            self._authorize_component_identity(
+                history[-1]["formation"],
+                history[-1]["component_id"],
+            )
 
             audit_written = self.event_store.append_firewall_action_transition(
                 action_id,

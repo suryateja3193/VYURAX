@@ -213,12 +213,31 @@ def test_runtime_restart_accepts_persisted_successful_failover(
         active_id = "L1-PRIMARY-ACTIVE"
 
         active = runtime.component_manager.get_component(active_id)
-        active.status = ComponentStatus.UNAVAILABLE
 
-        assert runtime.event_store.store_component(
-            active,
-            allow_update=True,
-        ) is True
+        assert active.status is ComponentStatus.HEALTHY
+        assert active.component_generation == 0
+
+        failed = runtime.component_manager.update_component_status(
+            active_id,
+            ComponentStatus.UNAVAILABLE,
+            expected_generation=active.component_generation,
+        )
+
+        assert failed.status is ComponentStatus.UNAVAILABLE
+        assert failed.component_generation == 1
+
+        assert runtime.component_manager.get_component_snapshot(
+            active_id
+        ) == failed
+
+        persisted = runtime.event_store.get_components(active_id)
+
+        assert len(persisted) == 1
+        assert persisted[0]["status"] == "unavailable"
+        assert persisted[0]["component_generation"] == 1
+
+        assert active.status is ComponentStatus.HEALTHY
+        assert active.component_generation == 0
 
         replacement = runtime.aslfr_engine.failover(
             active_id,
@@ -230,6 +249,30 @@ def test_runtime_restart_accepts_persisted_successful_failover(
         assert replacement.role.value == "active"
         assert old_active.role.value == "standby"
         assert old_active.standby_for == replacement.component_id
+
+        assert old_active.component_generation == 2
+        assert replacement.component_generation == 1
+
+        committed_rows = {
+            row["component_id"]: row
+            for row in runtime.event_store.get_components()
+        }
+
+        assert len(committed_rows) == 32
+
+        assert committed_rows[active_id]["component_generation"] == 2
+
+        assert (
+            committed_rows[replacement.component_id]["component_generation"]
+            == 1
+        )
+
+        assert committed_rows[active_id]["role"] == "standby"
+
+        assert (
+            committed_rows[replacement.component_id]["role"]
+            == "active"
+        )
 
     second_application = create_runtime_app()
 
@@ -247,6 +290,20 @@ def test_runtime_restart_accepts_persisted_successful_failover(
         assert restored_old_active.standby_for == replacement.component_id
         assert restored_replacement.role.value == "active"
         assert restored_replacement.standby_for is None
+
+        assert restored_old_active == old_active
+        assert restored_replacement == replacement
+
+        assert restored_old_active is not old_active
+        assert restored_replacement is not replacement
+
+        assert restored_old_active.component_generation == 2
+        assert restored_replacement.component_generation == 1
+
+        assert {
+            row["component_id"]: row
+            for row in runtime.event_store.get_components()
+        } == committed_rows
 
         health = second_client.get(
             "/api/v1/monitoring/health",

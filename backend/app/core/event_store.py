@@ -12,7 +12,18 @@ from backend.app.core.acrr_schema import (
     validate_version_one_schema,
     migrate_version_zero_to_one,
 )
-from backend.app.core.component_manager import SecurityComponent
+from backend.app.core.component_manager import (
+    MAX_COMPONENT_GENERATION,
+    SecurityComponent,
+)
+from backend.app.core.component_manager import (
+    ComponentManager,
+    ComponentStatus,
+    validate_ordinary_status_transition,
+)
+
+
+MAX_STRATEGY_GENERATION = (1 << 63) - 1
 
 
 class EventStore:
@@ -1042,6 +1053,8 @@ class EventStore:
         layer_id: int,
         previous_status: str,
         reason: str,
+        *,
+        expected_snapshots=None,
     ) -> bool:
         """Persist a new recovery intent in the PREPARED state."""
 
@@ -1105,7 +1118,50 @@ class EventStore:
         try:
             connection.execute("BEGIN IMMEDIATE")
 
-            connection.execute(
+            if expected_snapshots is not None:
+                if (
+                    not isinstance(expected_snapshots, tuple)
+                    or len(expected_snapshots) != 2
+                ):
+                    raise ValueError("Two recovery baselines required.")
+
+                active, standby = expected_snapshots
+
+                for baseline in expected_snapshots:
+                    ComponentManager._validate_component(baseline)
+
+                if (
+                    active.component_id != active_component_id
+                    or standby.component_id != standby_component_id
+                    or active.role.value != "active"
+                    or standby.role.value != "standby"
+                    or active.standby_for is not None
+                    or standby.standby_for != active_component_id
+                    or active.status.value != previous_status
+                    or previous_status not in (
+                        "unavailable", "compromised", "fenced"
+                    )
+                    or standby.status.value != "healthy"
+                    or standby.config_verified is not True
+                    or active.function != standby.function
+                    or any(
+                        baseline.formation.value != formation
+                        or baseline.layer_id != layer_id
+                        or baseline.component_generation
+                        >= (1 << 63) - 1
+                        for baseline in expected_snapshots
+                    )
+                ):
+                    raise ValueError("Invalid recovery intent baseline.")
+
+                for baseline in expected_snapshots:
+                    self._verify_transaction_row(
+                        connection, "security_components",
+                        "component_id", baseline.component_id,
+                        self._transaction_component_fields(baseline),
+                    )
+
+            cursor = connection.execute(
                 """
                 INSERT INTO recovery_journal (
                     recovery_id,
@@ -1135,6 +1191,26 @@ class EventStore:
                 ),
             )
 
+            if cursor.rowcount != 1:
+                raise RuntimeError("Recovery intent insertion failed.")
+
+            self._verify_transaction_row(
+                connection, "recovery_journal",
+                "recovery_id", recovery_id,
+                {
+                    "recovery_id": recovery_id,
+                    "active_component_id": active_component_id,
+                    "standby_component_id": standby_component_id,
+                    "formation": formation,
+                    "layer_id": layer_id,
+                    "previous_status": previous_status,
+                    "state": "PREPARED",
+                    "reason": reason,
+                    "created_at": timestamp,
+                    "updated_at": timestamp,
+                },
+            )
+
             connection.commit()
             return True
 
@@ -1144,7 +1220,7 @@ class EventStore:
                 "Recovery record already exists or violates database constraints"
             ) from exc
 
-        except Exception:
+        except BaseException:
             connection.rollback()
             raise
 
@@ -1228,6 +1304,227 @@ class EventStore:
         finally:
             connection.close()
 
+    def mark_recovery_requires_reconciliation(
+        self,
+        recovery_id: str,
+        *,
+        active_component_id: str,
+        standby_component_id: str,
+        formation: str,
+        layer_id: int,
+        previous_status: str,
+    ) -> str:
+        """Classify and conservatively mark uncertain recovery.
+
+        Classification and any PREPARED-to-reconciliation
+        transition occur within one SQLite transaction.
+
+        The supplied recovery identity, participant ownership,
+        formation, layer and previous status must match the
+        durable recovery intent.
+
+        Returns:
+            REQUIRES_RECONCILIATION:
+                The unresolved intent was marked or already
+                required reconciliation.
+
+            COMPLETED or ABORTED:
+                The existing terminal journal was preserved.
+
+            MISSING:
+                No matching recovery ID exists. No journal
+                record was fabricated.
+
+        A terminal classification does not establish current
+        component consistency or authorize restriction clearance.
+
+        This operation never retries recovery, modifies component
+        snapshots, advances generations, restores configuration
+        trust, or clears component restrictions.
+        """
+
+        identifiers = {
+            "recovery_id": recovery_id,
+            "active_component_id": active_component_id,
+            "standby_component_id": standby_component_id,
+        }
+
+        for field, value in identifiers.items():
+
+            if (
+                not isinstance(value, str)
+                or not value
+                or value != value.strip()
+            ):
+
+                raise ValueError(
+                    f"{field} must be a non-empty string "
+                    "without surrounding whitespace."
+                )
+
+        if active_component_id == standby_component_id:
+
+            raise ValueError(
+                "Recovery participant IDs must be different."
+            )
+
+        if (
+            not isinstance(formation, str)
+            or formation not in ("primary", "secondary")
+        ):
+
+            raise ValueError(
+                "Invalid recovery formation."
+            )
+
+        if (
+            not isinstance(layer_id, int)
+            or isinstance(layer_id, bool)
+            or not 1 <= layer_id <= 8
+        ):
+
+            raise ValueError(
+                "Recovery layer must be an integer between 1 and 8."
+            )
+
+        if (
+            not isinstance(previous_status, str)
+            or previous_status not in (
+                "unavailable",
+                "compromised",
+                "fenced",
+            )
+        ):
+
+            raise ValueError(
+                "Invalid ASLFR previous component status."
+            )
+
+        expected_identity = {
+            "recovery_id": recovery_id,
+            "active_component_id": active_component_id,
+            "standby_component_id": standby_component_id,
+            "formation": formation,
+            "layer_id": layer_id,
+            "previous_status": previous_status,
+        }
+
+        with self._lock:
+
+            connection = self._connect()
+
+            try:
+
+                connection.execute("BEGIN IMMEDIATE")
+
+                journal = connection.execute(
+                    """
+                    SELECT
+                        recovery_id,
+                        active_component_id,
+                        standby_component_id,
+                        formation,
+                        layer_id,
+                        previous_status,
+                        state
+                    FROM recovery_journal
+                    WHERE recovery_id = ?
+                    """,
+                    (recovery_id,),
+                ).fetchone()
+
+                if journal is None:
+
+                    connection.commit()
+
+                    return "MISSING"
+
+                mismatched_fields = [
+                    field
+                    for field, expected_value
+                    in expected_identity.items()
+                    if journal[field] != expected_value
+                ]
+
+                if mismatched_fields:
+
+                    raise ValueError(
+                        "Recovery reconciliation identity mismatch: "
+                        + ", ".join(mismatched_fields)
+                    )
+
+                current_state = journal["state"]
+
+                # Preserve terminal records exactly.
+                # Repeated reconciliation marking is read-only.
+
+                if current_state in (
+                    "COMPLETED",
+                    "ABORTED",
+                    "REQUIRES_RECONCILIATION",
+                ):
+
+                    connection.commit()
+
+                    return current_state
+
+                if current_state != "PREPARED":
+
+                    raise ValueError(
+                        "Invalid recovery journal state "
+                        "for reconciliation."
+                    )
+
+                timestamp = datetime.now(
+                    timezone.utc
+                ).isoformat()
+
+                cursor = connection.execute(
+                    """
+                    UPDATE recovery_journal
+                    SET state = ?, updated_at = ?
+                    WHERE recovery_id = ?
+                      AND state = 'PREPARED'
+                    """,
+                    (
+                        "REQUIRES_RECONCILIATION",
+                        timestamp,
+                        recovery_id,
+                    ),
+                )
+
+                if cursor.rowcount != 1:
+
+                    raise RuntimeError(
+                        "Recovery reconciliation transition "
+                        "was not applied."
+                    )
+
+                self._verify_transaction_row(
+                    connection, "recovery_journal",
+                    "recovery_id", recovery_id,
+                    {
+                        **expected_identity,
+                        "state": "REQUIRES_RECONCILIATION",
+                        "updated_at": timestamp,
+                    },
+                )
+
+                connection.commit()
+
+                return "REQUIRES_RECONCILIATION"
+
+            except BaseException:
+
+                connection.rollback()
+
+                raise
+
+            finally:
+
+                connection.close()
+
+
     def update_recovery_state(
         self,
         recovery_id: str,
@@ -1235,7 +1532,7 @@ class EventStore:
     ) -> bool:
         """Safely update a recovery journal state.
 
-        Only PREPARED records may transition to a terminal state.
+        Terminal outcomes require an atomic component transition.
         Repeating the current state is treated as an idempotent success.
         Returns False if the recovery record does not exist.
         """
@@ -1262,8 +1559,6 @@ class EventStore:
 
         allowed_transitions = {
             "PREPARED": {
-                "COMPLETED",
-                "ABORTED",
                 "REQUIRES_RECONCILIATION",
             }
         }
@@ -1302,7 +1597,7 @@ class EventStore:
 
             timestamp = datetime.now(timezone.utc).isoformat()
 
-            connection.execute(
+            cursor = connection.execute(
                 """
                 UPDATE recovery_journal
                 SET state = ?, updated_at = ?
@@ -1316,10 +1611,19 @@ class EventStore:
                 ),
             )
 
+            if cursor.rowcount != 1:
+                raise RuntimeError("Recovery journal update failed.")
+
+            self._verify_transaction_row(
+                connection, "recovery_journal",
+                "recovery_id", recovery_id,
+                {"state": new_state, "updated_at": timestamp},
+            )
+
             connection.commit()
             return True
 
-        except Exception:
+        except BaseException:
             connection.rollback()
             raise
 
@@ -2117,23 +2421,880 @@ class EventStore:
 
 
     @staticmethod
+    def _validate_strategy_revision_identity(
+        formation: str,
+        layer_id: int,
+    ) -> None:
+        """Validate an independent formation-layer revision identity."""
+
+        if (
+            type(formation) is not str
+            or formation not in ("primary", "secondary")
+        ):
+            raise ValueError(
+                "Strategy revision formation must be "
+                "'primary' or 'secondary'."
+            )
+
+        if (
+            type(layer_id) is not int
+            or not 1 <= layer_id <= 8
+        ):
+            raise ValueError(
+                "Strategy revision layer_id must be "
+                "an integer between 1 and 8."
+            )
+
+    @staticmethod
+    def _validate_strategy_generation(
+        generation: int,
+    ) -> None:
+        """Validate a SQLite-compatible strategy generation."""
+
+        if (
+            type(generation) is not int
+            or not 0 <= generation <= MAX_STRATEGY_GENERATION
+        ):
+            raise ValueError(
+                "strategy_generation must be a non-negative "
+                "SQLite-compatible integer."
+            )
+
+    @staticmethod
+    def _next_strategy_generation(
+        generation: int,
+    ) -> int:
+        """Advance a strategy generation without integer overflow."""
+
+        EventStore._validate_strategy_generation(generation)
+
+        if generation == MAX_STRATEGY_GENERATION:
+            raise OverflowError(
+                "Strategy generation has reached its maximum value."
+            )
+
+        return generation + 1
+
+    @staticmethod
+    def _validate_strategy_binding(
+        active_strategy_id: str | None,
+        configuration_digest: str | None,
+    ) -> None:
+        """Validate a complete strategy binding or an unknown binding.
+
+        A valid binding identifies a revision configuration.
+        It does not independently establish operational trust.
+        """
+
+        if (
+            active_strategy_id is None
+            and configuration_digest is None
+        ):
+            return
+
+        if (
+            active_strategy_id is None
+            or configuration_digest is None
+        ):
+            raise ValueError(
+                "Strategy identity and configuration digest "
+                "must either both be present or both be absent."
+            )
+
+        if (
+            type(active_strategy_id) is not str
+            or not active_strategy_id.strip()
+            or active_strategy_id != active_strategy_id.strip()
+            or "\x00" in active_strategy_id
+        ):
+            raise ValueError(
+                "active_strategy_id must be a non-empty canonical "
+                "string without surrounding whitespace or NUL characters."
+            )
+
+        if (
+            type(configuration_digest) is not str
+            or len(configuration_digest) != 64
+            or any(
+                character not in "0123456789abcdef"
+                for character in configuration_digest
+            )
+        ):
+            raise ValueError(
+                "configuration_digest must contain exactly "
+                "64 lowercase hexadecimal characters."
+            )
+
+
+    @staticmethod
+    def _decode_strategy_revision(
+        row: sqlite3.Row,
+    ) -> dict:
+        """Validate and return a detached strategy revision snapshot.
+
+        A persisted revision identifies a configuration binding.
+        It does not establish operational readiness or trust.
+        """
+
+        revision = dict(row)
+
+        expected_fields = {
+            "formation",
+            "layer_id",
+            "strategy_generation",
+            "active_strategy_id",
+            "configuration_digest",
+            "updated_at",
+        }
+
+        if set(revision) != expected_fields:
+            raise ValueError(
+                "Invalid persisted strategy revision fields."
+            )
+
+        EventStore._validate_strategy_revision_identity(
+            revision["formation"],
+            revision["layer_id"],
+        )
+
+        EventStore._validate_strategy_generation(
+            revision["strategy_generation"]
+        )
+
+        EventStore._validate_strategy_binding(
+            revision["active_strategy_id"],
+            revision["configuration_digest"],
+        )
+
+        if (
+            revision["strategy_generation"] == 0
+            and revision["active_strategy_id"] is not None
+        ):
+            raise ValueError(
+                "Strategy generation zero cannot contain "
+                "an established strategy binding."
+            )
+
+        updated_at = revision["updated_at"]
+
+        if (
+            type(updated_at) is not str
+            or not updated_at.strip()
+            or updated_at != updated_at.strip()
+        ):
+            raise ValueError(
+                "Invalid persisted strategy revision timestamp."
+            )
+
+        try:
+            timestamp = datetime.fromisoformat(updated_at)
+
+        except ValueError as exc:
+            raise ValueError(
+                "Invalid persisted strategy revision timestamp."
+            ) from exc
+
+        if (
+            timestamp.tzinfo is None
+            or timestamp.utcoffset()
+            != timezone.utc.utcoffset(None)
+        ):
+            raise ValueError(
+                "Strategy revision timestamp must be "
+                "timezone-aware UTC."
+            )
+
+        return revision
+
+    def require_operational_strategy_revision(
+        self,
+        formation: str,
+        layer_id: int,
+        *,
+        expected_generation: int,
+        active_strategy_id: str,
+        configuration_digest: str,
+    ) -> dict:
+        """Require a matching, established, non-exhausted revision.
+
+        Read the current durable strategy revision rather than
+        authorizing a caller-supplied historical snapshot.
+
+        This is a point-in-time eligibility check. It does not
+        reserve operation ownership, establish strategy readiness,
+        authenticate configuration provenance, or replace a final
+        transactional generation comparison.
+        """
+
+        self._validate_strategy_revision_identity(
+            formation,
+            layer_id,
+        )
+
+        self._validate_strategy_generation(
+            expected_generation
+        )
+
+        self._validate_strategy_binding(
+            active_strategy_id,
+            configuration_digest,
+        )
+
+        if active_strategy_id is None:
+            raise ValueError(
+                "Operational strategy binding must be established."
+            )
+
+        try:
+            revision = self.get_strategy_revision(
+                formation,
+                layer_id,
+            )
+
+            if revision is not None:
+                if type(revision) is not dict:
+                    raise ValueError(
+                        "Invalid durable strategy revision result."
+                    )
+
+                revision = self._decode_strategy_revision(
+                    revision
+                )
+
+                if (
+                    revision["formation"] != formation
+                    or revision["layer_id"] != layer_id
+                ):
+                    raise ValueError(
+                        "Durable strategy revision identity mismatch."
+                    )
+
+        except Exception as exc:
+            raise PermissionError(
+                "Strategy eligibility could not be "
+                "established from durable state."
+            ) from exc
+
+        if revision is None:
+            raise PermissionError(
+                "Operational strategy revision is missing."
+            )
+
+        if (
+            revision["strategy_generation"]
+            == MAX_STRATEGY_GENERATION
+        ):
+            raise PermissionError(
+                "Strategy generation exhausted."
+            )
+
+        if revision["active_strategy_id"] is None:
+            raise PermissionError(
+                "Operational strategy binding is unknown."
+            )
+
+        if (
+            revision["strategy_generation"]
+            != expected_generation
+        ):
+            raise PermissionError(
+                "Operational strategy generation mismatch."
+            )
+
+        if (
+            revision["active_strategy_id"] != active_strategy_id
+            or revision["configuration_digest"]
+            != configuration_digest
+        ):
+            raise PermissionError(
+                "Operational strategy binding mismatch."
+            )
+
+        return revision
+
+    def get_strategy_revision(
+        self,
+        formation: str,
+        layer_id: int,
+    ) -> dict | None:
+        """Retrieve one authoritative strategy revision.
+
+        Return None when no durable revision exists.
+        Never initialize, advance, or modify a revision.
+        """
+
+        self._validate_strategy_revision_identity(
+            formation,
+            layer_id,
+        )
+
+        with self._lock:
+
+            connection = self._connect()
+
+            try:
+
+                row = connection.execute("""
+                    SELECT
+                        formation,
+                        layer_id,
+                        strategy_generation,
+                        active_strategy_id,
+                        configuration_digest,
+                        updated_at
+                    FROM defensive_strategy_revisions
+                    WHERE formation = ?
+                    AND layer_id = ?
+                """, (
+                    formation,
+                    layer_id,
+                )).fetchone()
+
+                if row is None:
+                    return None
+
+                return self._decode_strategy_revision(row)
+
+            finally:
+
+                connection.close()
+
+    def get_strategy_revisions(self) -> list[dict]:
+        """Retrieve all existing strategy revisions.
+
+        Return detached snapshots ordered by formation and layer.
+        Missing revision identities are not synthesized.
+        """
+
+        with self._lock:
+
+            connection = self._connect()
+
+            try:
+
+                rows = connection.execute("""
+                    SELECT
+                        formation,
+                        layer_id,
+                        strategy_generation,
+                        active_strategy_id,
+                        configuration_digest,
+                        updated_at
+                    FROM defensive_strategy_revisions
+                    ORDER BY formation, layer_id
+                """).fetchall()
+
+                return [
+                    self._decode_strategy_revision(row)
+                    for row in rows
+                ]
+
+            finally:
+
+                connection.close()
+
+
+    def initialize_strategy_revision(
+        self,
+        formation: str,
+        layer_id: int,
+    ) -> dict:
+        """Establish a durable generation-zero strategy revision.
+
+        Initialization is idempotent. An existing revision,
+        including an established or invalidated binding,
+        is validated and returned without modification.
+
+        An initialized revision does not establish operational
+        readiness, configuration integrity, or strategy trust.
+        """
+
+        self._validate_strategy_revision_identity(
+            formation,
+            layer_id,
+        )
+
+        with self._lock:
+
+            connection = self._connect()
+
+            try:
+
+                connection.execute("BEGIN IMMEDIATE")
+
+                row = connection.execute("""
+                    SELECT
+                        formation,
+                        layer_id,
+                        strategy_generation,
+                        active_strategy_id,
+                        configuration_digest,
+                        updated_at
+                    FROM defensive_strategy_revisions
+                    WHERE formation = ?
+                    AND layer_id = ?
+                """, (
+                    formation,
+                    layer_id,
+                )).fetchone()
+
+                if row is not None:
+
+                    revision = self._decode_strategy_revision(
+                        row
+                    )
+
+                    connection.commit()
+
+                    return revision
+
+                updated_at = datetime.now(
+                    timezone.utc
+                ).isoformat()
+
+                cursor = connection.execute("""
+                    INSERT INTO defensive_strategy_revisions (
+                        formation,
+                        layer_id,
+                        strategy_generation,
+                        active_strategy_id,
+                        configuration_digest,
+                        updated_at
+                    )
+                    VALUES (?, ?, ?, ?, ?, ?)
+                """, (
+                    formation,
+                    layer_id,
+                    0,
+                    None,
+                    None,
+                    updated_at,
+                ))
+
+                if cursor.rowcount != 1:
+                    raise RuntimeError(
+                        "Strategy revision initialization "
+                        "was not applied."
+                    )
+
+                inserted_row = connection.execute("""
+                    SELECT
+                        formation,
+                        layer_id,
+                        strategy_generation,
+                        active_strategy_id,
+                        configuration_digest,
+                        updated_at
+                    FROM defensive_strategy_revisions
+                    WHERE formation = ?
+                    AND layer_id = ?
+                """, (
+                    formation,
+                    layer_id,
+                )).fetchone()
+
+                if inserted_row is None:
+                    raise RuntimeError(
+                        "Initialized strategy revision "
+                        "could not be retrieved."
+                    )
+
+                revision = self._decode_strategy_revision(
+                    inserted_row
+                )
+
+                expected_revision = {
+                    "formation": formation,
+                    "layer_id": layer_id,
+                    "strategy_generation": 0,
+                    "active_strategy_id": None,
+                    "configuration_digest": None,
+                    "updated_at": updated_at,
+                }
+
+                if revision != expected_revision:
+                    raise RuntimeError(
+                        "Initialized strategy revision "
+                        "differs from the expected baseline."
+                    )
+
+                connection.commit()
+
+                return revision
+
+            except Exception:
+
+                connection.rollback()
+
+                raise
+
+            finally:
+
+                connection.close()
+
+
+    def advance_strategy_revision(
+        self,
+        formation: str,
+        layer_id: int,
+        *,
+        expected_generation: int,
+        active_strategy_id: str | None,
+        configuration_digest: str | None,
+        force_advance: bool = False,
+    ) -> dict:
+        """Advance an existing durable strategy revision.
+
+        Changes to the strategy identity or configuration digest
+        advance the generation exactly once. Identical bindings
+        preserve the existing revision unless advancement is
+        explicitly forced.
+
+        Missing revisions and stale generations are rejected.
+        This method does not execute defensive strategies or
+        independently establish operational configuration trust.
+        """
+
+        self._validate_strategy_revision_identity(
+            formation,
+            layer_id,
+        )
+
+        self._validate_strategy_generation(
+            expected_generation
+        )
+
+        self._validate_strategy_binding(
+            active_strategy_id,
+            configuration_digest,
+        )
+
+        if type(force_advance) is not bool:
+            raise ValueError(
+                "force_advance must be a Boolean."
+            )
+
+        with self._lock:
+
+            connection = self._connect()
+
+            try:
+
+                connection.execute("BEGIN IMMEDIATE")
+
+                row = connection.execute("""
+                    SELECT
+                        formation,
+                        layer_id,
+                        strategy_generation,
+                        active_strategy_id,
+                        configuration_digest,
+                        updated_at
+                    FROM defensive_strategy_revisions
+                    WHERE formation = ?
+                    AND layer_id = ?
+                """, (
+                    formation,
+                    layer_id,
+                )).fetchone()
+
+                if row is None:
+                    raise ValueError(
+                        "Strategy revision does not exist. "
+                        "Initialize the revision before advancement."
+                    )
+
+                current = self._decode_strategy_revision(
+                    row
+                )
+
+                current_generation = current[
+                    "strategy_generation"
+                ]
+
+                if current_generation != expected_generation:
+                    raise ValueError(
+                        "Strategy generation mismatch: "
+                        f"expected {expected_generation}, "
+                        f"persisted {current_generation}."
+                    )
+
+                binding_changed = (
+                    current["active_strategy_id"]
+                    != active_strategy_id
+                    or current["configuration_digest"]
+                    != configuration_digest
+                )
+
+                if not binding_changed and not force_advance:
+
+                    connection.commit()
+
+                    return current
+
+                next_generation = (
+                    self._next_strategy_generation(
+                        current_generation
+                    )
+                )
+
+                updated_at = datetime.now(
+                    timezone.utc
+                ).isoformat()
+
+                cursor = connection.execute("""
+                    UPDATE defensive_strategy_revisions
+                    SET
+                        strategy_generation = ?,
+                        active_strategy_id = ?,
+                        configuration_digest = ?,
+                        updated_at = ?
+                    WHERE formation = ?
+                    AND layer_id = ?
+                    AND strategy_generation = ?
+                """, (
+                    next_generation,
+                    active_strategy_id,
+                    configuration_digest,
+                    updated_at,
+                    formation,
+                    layer_id,
+                    expected_generation,
+                ))
+
+                if cursor.rowcount != 1:
+                    raise RuntimeError(
+                        "Strategy revision advancement "
+                        "was not applied."
+                    )
+
+                updated_row = connection.execute("""
+                    SELECT
+                        formation,
+                        layer_id,
+                        strategy_generation,
+                        active_strategy_id,
+                        configuration_digest,
+                        updated_at
+                    FROM defensive_strategy_revisions
+                    WHERE formation = ?
+                    AND layer_id = ?
+                """, (
+                    formation,
+                    layer_id,
+                )).fetchone()
+
+                if updated_row is None:
+                    raise RuntimeError(
+                        "Advanced strategy revision "
+                        "could not be retrieved."
+                    )
+
+                revision = self._decode_strategy_revision(
+                    updated_row
+                )
+
+                expected_revision = {
+                    "formation": formation,
+                    "layer_id": layer_id,
+                    "strategy_generation": next_generation,
+                    "active_strategy_id": active_strategy_id,
+                    "configuration_digest": configuration_digest,
+                    "updated_at": updated_at,
+                }
+
+                if revision != expected_revision:
+                    raise RuntimeError(
+                        "Advanced strategy revision "
+                        "differs from the expected snapshot."
+                    )
+
+                connection.commit()
+
+                return revision
+
+            except Exception:
+
+                connection.rollback()
+
+                raise
+
+            finally:
+
+                connection.close()
+
+
+    @staticmethod
     def _component_value(value):
         """Return the string value of an enum or an existing string."""
         return value.value if hasattr(value, "value") else value
 
 
-    def store_component(
-        self,
-        component,
-        *,
-        allow_update: bool = True,
-    ) -> bool:
-        """
-        Persist a SecurityComponent snapshot.
+    @staticmethod
+    def _validate_component_generation(generation: int) -> None:
+        """Validate a SQLite-compatible component generation."""
 
-        Existing component records are updated when allow_update is True.
-        Insert-only mode rejects an existing component ID.
+        if (
+            type(generation) is not int
+            or not 0 <= generation <= MAX_COMPONENT_GENERATION
+        ):
+            raise ValueError(
+                "component_generation must be a non-negative "
+                "SQLite-compatible integer."
+            )
+
+    @staticmethod
+    def _next_component_generation(generation: int) -> int:
+        """Advance a generation without permitting integer overflow."""
+
+        EventStore._validate_component_generation(generation)
+
+        if generation == MAX_COMPONENT_GENERATION:
+            raise OverflowError(
+                "Component generation has reached its maximum value."
+            )
+
+        return generation + 1
+
+    @staticmethod
+    def _resolve_component_generation(
+        expected_generation: int,
+        persisted_generation: int,
+        *,
+        state_changed: bool,
+        force_advance: bool = False,
+    ) -> int:
+        """Validate the expected revision and calculate its successor."""
+
+        EventStore._validate_component_generation(expected_generation)
+        EventStore._validate_component_generation(persisted_generation)
+
+        if not isinstance(state_changed, bool):
+            raise ValueError("state_changed must be a boolean.")
+
+        if not isinstance(force_advance, bool):
+            raise ValueError("force_advance must be a boolean.")
+
+        if expected_generation != persisted_generation:
+            raise ValueError(
+                "Component generation mismatch: "
+                f"expected {expected_generation}, "
+                f"persisted {persisted_generation}."
+            )
+
+        if state_changed or force_advance:
+            return EventStore._next_component_generation(
+                persisted_generation
+            )
+
+        return persisted_generation
+
+
+
+    @staticmethod
+    def _verify_transaction_row(connection, table, key, value, expected):
+        """Verify the authoritative row inside the current transaction."""
+        if table not in ("security_components", "recovery_journal"):
+            raise ValueError("Invalid verification table.")
+        if key not in ("component_id", "recovery_id"):
+            raise ValueError("Invalid verification key.")
+
+        row = connection.execute(
+            f"SELECT * FROM {table} WHERE {key} = ?",
+            (value,),
+        ).fetchone()
+
+        if row is None or any(
+            row[field] != desired
+            for field, desired in expected.items()
+        ):
+            raise RuntimeError(
+                f"Authoritative {table} readback mismatch."
+            )
+
+    def _transaction_component_fields(self, component):
+        return {
+            "component_id": component.component_id,
+            "formation": self._component_value(component.formation),
+            "layer_id": component.layer_id,
+            "function": component.function,
+            "role": self._component_value(component.role),
+            "status": self._component_value(component.status),
+            "standby_for": component.standby_for,
+            "config_verified": int(component.config_verified),
+            "component_generation": component.component_generation,
+        }
+
+    def _persist_component_snapshot(
+        self,
+        connection: sqlite3.Connection,
+        component: SecurityComponent,
+        *,
+        allow_update: bool,
+        invalidate_trust: bool = False,
+        require_existing: bool = False,
+        expected_snapshot: SecurityComponent | None = None,
+    ) -> tuple[int, bool]:
+        """Persist one snapshot inside a caller-owned transaction.
+
+        Return the resulting generation and configuration trust.
+        Do not commit, roll back, or modify the supplied component.
         """
+
+        if not connection.in_transaction:
+            raise RuntimeError(
+                "Component persistence requires an active transaction."
+            )
+
+        if not isinstance(component, SecurityComponent):
+            raise ValueError("Invalid security component.")
+
+        if not isinstance(allow_update, bool):
+            raise ValueError("allow_update must be a boolean.")
+
+        if not isinstance(invalidate_trust, bool):
+            raise ValueError("invalidate_trust must be a boolean.")
+
+        if not isinstance(require_existing, bool):
+            raise ValueError(
+                "require_existing must be a boolean."
+            )
+
+        if require_existing and not allow_update:
+            raise ValueError(
+                "Update-only persistence requires allow_update."
+            )
+
+        if expected_snapshot is not None:
+
+            if not require_existing:
+                raise ValueError(
+                    "Expected-snapshot validation requires "
+                    "update-only persistence."
+                )
+
+            ComponentManager._validate_component(
+                expected_snapshot
+            )
+
+            if (
+                expected_snapshot.component_id
+                != component.component_id
+            ):
+                raise ValueError(
+                    "Expected snapshot component identity mismatch."
+                )
+
+            if (
+                expected_snapshot.component_generation
+                != component.component_generation
+            ):
+                raise ValueError(
+                    "Expected snapshot generation mismatch."
+                )
+
+        expected_generation = component.component_generation
+        self._validate_component_generation(expected_generation)
 
         component_id = component.component_id
         layer_id = component.layer_id
@@ -2151,8 +3312,7 @@ class EventStore:
             raise ValueError("Component ID cannot have surrounding whitespace.")
 
         if (
-            isinstance(layer_id, bool)
-            or not isinstance(layer_id, int)
+            type(layer_id) is not int
             or not 1 <= layer_id <= 8
         ):
             raise ValueError("Layer ID must be an integer between 1 and 8.")
@@ -2186,23 +3346,292 @@ class EventStore:
         if not isinstance(config_verified, bool):
             raise ValueError("config_verified must be a boolean.")
 
-        updated_at = datetime.now(timezone.utc).isoformat()
-
-        conflict_clause = (
-            """
-            ON CONFLICT(component_id) DO UPDATE SET
-                layer_id = excluded.layer_id,
-                formation = excluded.formation,
-                function = excluded.function,
-                role = excluded.role,
-                status = excluded.status,
-                standby_for = excluded.standby_for,
-                config_verified = excluded.config_verified,
-                updated_at = excluded.updated_at
-            """
-            if allow_update
-            else ""
+        ComponentManager._require_canonical_component_text(
+            component_id, "component_id"
         )
+
+        ComponentManager._require_canonical_component_text(
+            function, "function"
+        )
+
+        if role == "standby":
+            ComponentManager._require_canonical_component_text(
+                standby_for, "standby_for"
+            )
+
+        unsafe_statuses = {
+            "suspected_compromise",
+            "compromised",
+            "fenced",
+        }
+
+        if status in unsafe_statuses or invalidate_trust:
+            config_verified = False
+
+        existing = connection.execute(
+            """
+            SELECT *
+            FROM security_components
+            WHERE component_id = ?
+            """,
+            (component_id,),
+        ).fetchone()
+
+        if existing is None:
+            if require_existing:
+                raise ValueError(
+                    "Persisted component snapshot is missing."
+                )
+
+            if expected_generation != 0:
+                raise ValueError(
+                    "New components must start at generation zero."
+                )
+
+            if invalidate_trust:
+                raise ValueError(
+                    "Trust invalidation requires an existing component."
+                )
+
+            committed_generation = 0
+            updated_at = datetime.now(timezone.utc).isoformat()
+
+            cursor = connection.execute(
+                """
+                INSERT INTO security_components (
+                    component_id,
+                    layer_id,
+                    formation,
+                    function,
+                    role,
+                    status,
+                    standby_for,
+                    config_verified,
+                    updated_at,
+                    component_generation
+                )
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    component_id,
+                    layer_id,
+                    formation,
+                    function,
+                    role,
+                    status,
+                    standby_for,
+                    int(config_verified),
+                    updated_at,
+                    committed_generation,
+                ),
+            )
+
+            if cursor.rowcount != 1:
+                raise RuntimeError(
+                    "Component insertion failed."
+                )
+
+        else:
+            if not allow_update:
+                raise ValueError(
+                    f"Component already registered: {component_id}"
+                )
+
+            persisted_generation = existing[
+                "component_generation"
+            ]
+
+            self._resolve_component_generation(
+                expected_generation,
+                persisted_generation,
+                state_changed=False,
+            )
+
+            if expected_snapshot is not None:
+
+                expected_fields = {
+                    "component_id":
+                        expected_snapshot.component_id,
+                    "layer_id":
+                        expected_snapshot.layer_id,
+                    "formation":
+                        expected_snapshot.formation.value,
+                    "function":
+                        expected_snapshot.function,
+                    "role":
+                        expected_snapshot.role.value,
+                    "status":
+                        expected_snapshot.status.value,
+                    "standby_for":
+                        expected_snapshot.standby_for,
+                    "config_verified":
+                        int(expected_snapshot.config_verified),
+                    "component_generation":
+                        expected_snapshot.component_generation,
+                }
+
+                mismatched_fields = [
+                    field
+                    for field, expected_value
+                    in expected_fields.items()
+                    if existing[field] != expected_value
+                ]
+
+                if mismatched_fields:
+                    raise ValueError(
+                        "Persisted component snapshot mismatch: "
+                        + ", ".join(mismatched_fields)
+                    )
+
+            if (
+                existing["layer_id"] != layer_id
+                or existing["formation"] != formation
+                or existing["function"] != function
+            ):
+                raise ValueError(
+                    "Component topology cannot be modified "
+                    "through an ordinary state update."
+                )
+
+            if (
+                existing["role"] != role
+                or existing["standby_for"] != standby_for
+            ):
+                raise ValueError(
+                    "Role and standby ownership changes require "
+                    "a controlled component transition."
+                )
+
+            validate_ordinary_status_transition(
+                ComponentStatus(existing["status"]),
+                ComponentStatus(status),
+            )
+
+            if existing["status"] in unsafe_statuses:
+                config_verified = False
+
+            if (
+                config_verified
+                and not existing["config_verified"]
+            ):
+                raise ValueError(
+                    "Configuration trust restoration requires "
+                    "an authorized trust-restoration operation."
+                )
+
+            state_changed = (
+                existing["status"] != status
+                or existing["config_verified"]
+                != int(config_verified)
+            )
+
+            emergency = (
+                invalidate_trust
+                or status in unsafe_statuses
+                or (
+                    existing["status"] == status
+                    and existing["config_verified"] == 1
+                    and not config_verified
+                )
+            )
+
+            if state_changed and not emergency:
+                owner = connection.execute(
+                    """
+                    SELECT recovery_id FROM recovery_journal
+                    WHERE state IN (
+                        'PREPARED', 'REQUIRES_RECONCILIATION'
+                    )
+                    AND (
+                        active_component_id = ?
+                        OR standby_component_id = ?
+                    )
+                    LIMIT 1
+                    """,
+                    (component_id, component_id),
+                ).fetchone()
+
+                if owner is not None:
+                    raise PermissionError(
+                        "Ordinary mutation conflicts with "
+                        "unresolved recovery ownership."
+                    )
+
+            updated_at = existing["updated_at"]
+
+            committed_generation = (
+                self._resolve_component_generation(
+                    expected_generation,
+                    persisted_generation,
+                    state_changed=state_changed,
+                    force_advance=invalidate_trust,
+                )
+            )
+
+            if committed_generation != persisted_generation:
+                updated_at = (
+                    datetime.now(timezone.utc).isoformat()
+                )
+
+                cursor = connection.execute(
+                    """
+                    UPDATE security_components
+                    SET status = ?,
+                        config_verified = ?,
+                        updated_at = ?,
+                        component_generation = ?
+                    WHERE component_id = ?
+                      AND component_generation = ?
+                    """,
+                    (
+                        status,
+                        int(config_verified),
+                        updated_at,
+                        committed_generation,
+                        component_id,
+                        expected_generation,
+                    ),
+                )
+
+                if cursor.rowcount != 1:
+                    raise RuntimeError(
+                        "Component generation comparison failed "
+                        "during persistence."
+                    )
+
+        expected = self._transaction_component_fields(component)
+        expected.update(
+            component_generation=committed_generation,
+            config_verified=int(config_verified),
+            updated_at=updated_at,
+        )
+
+        self._verify_transaction_row(
+            connection, "security_components",
+            "component_id", component_id, expected,
+        )
+
+        return committed_generation, config_verified
+
+
+    def store_component(
+        self,
+        component: SecurityComponent,
+        *,
+        allow_update: bool = True,
+        invalidate_trust: bool = False,
+        require_existing: bool = False,
+        expected_snapshot: SecurityComponent | None = None,
+    ) -> bool:
+        """Persist one generation-aware component snapshot.
+
+        When require_existing is True, reject missing records
+        instead of implicitly registering a new component.
+
+        When expected_snapshot is supplied, require the
+        authoritative persisted state to match it before
+        applying the requested mutation.
+        """
 
         with self._lock:
             connection = self._connect()
@@ -2210,58 +3639,30 @@ class EventStore:
             try:
                 connection.execute("BEGIN IMMEDIATE")
 
-                connection.execute(
-                    f"""
-                    INSERT INTO security_components (
-                        component_id,
-                        layer_id,
-                        formation,
-                        function,
-                        role,
-                        status,
-                        standby_for,
-                        config_verified,
-                        updated_at
+                generation, verified = (
+                    self._persist_component_snapshot(
+                        connection,
+                        component,
+                        allow_update=allow_update,
+                        invalidate_trust=invalidate_trust,
+                        require_existing=require_existing,
+                        expected_snapshot=expected_snapshot,
                     )
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-                    {conflict_clause}
-                    """,
-                    (
-                        component_id,
-                        layer_id,
-                        formation,
-                        function,
-                        role,
-                        status,
-                        standby_for,
-                        int(config_verified),
-                        updated_at,
-                    ),
                 )
 
                 connection.commit()
-                return True
 
-            except sqlite3.IntegrityError as exc:
-                connection.rollback()
-
-                if (
-                    not allow_update
-                    and "UNIQUE constraint failed: "
-                    "security_components.component_id" in str(exc)
-                ):
-                    raise ValueError(
-                        f"Component already registered: {component_id}"
-                    ) from exc
-
-                raise
-
-            except Exception:
+            except BaseException:
                 connection.rollback()
                 raise
 
             finally:
                 connection.close()
+
+            component.component_generation = generation
+            component.config_verified = verified
+
+            return True
 
 
     def store_components(
@@ -2270,11 +3671,10 @@ class EventStore:
         *,
         allow_update: bool = False,
     ) -> bool:
-        """
-        Persist multiple SecurityComponent snapshots atomically.
+        """Persist generation-aware component snapshots atomically.
 
-        All records are committed in one SQLite transaction.
-        Any validation or database failure rolls back the entire batch.
+        All components share one transaction. Generations and trust
+        values are published only after the entire batch commits.
         """
 
         if not isinstance(components, (list, tuple)) or not components:
@@ -2285,7 +3685,7 @@ class EventStore:
         if not isinstance(allow_update, bool):
             raise ValueError("allow_update must be a boolean.")
 
-        prepared = []
+        components = tuple(components)
         component_ids = set()
 
         for component in components:
@@ -2295,13 +3695,6 @@ class EventStore:
                 )
 
             component_id = component.component_id
-            layer_id = component.layer_id
-            formation = self._component_value(component.formation)
-            function = component.function
-            role = self._component_value(component.role)
-            status = self._component_value(component.status)
-            standby_for = component.standby_for
-            config_verified = component.config_verified
 
             if (
                 not isinstance(component_id, str)
@@ -2317,131 +3710,40 @@ class EventStore:
 
             component_ids.add(component_id)
 
-            if (
-                isinstance(layer_id, bool)
-                or not isinstance(layer_id, int)
-                or not 1 <= layer_id <= 8
-            ):
-                raise ValueError("Layer ID must be between 1 and 8.")
-
-            if formation not in ("primary", "secondary"):
-                raise ValueError("Invalid component formation.")
-
-            if not isinstance(function, str) or not function.strip():
-                raise ValueError("Component function cannot be empty.")
-
-            if role not in ("active", "standby"):
-                raise ValueError("Invalid component role.")
-
-            if status not in (
-                "healthy",
-                "degraded",
-                "unavailable",
-                "suspected_compromise",
-                "compromised",
-                "fenced",
-            ):
-                raise ValueError("Invalid component status.")
-
-            if role == "active" and standby_for is not None:
-                raise ValueError(
-                    "Active components cannot have standby_for."
-                )
-
-            if role == "standby":
-                if (
-                    not isinstance(standby_for, str)
-                    or not standby_for.strip()
-                ):
-                    raise ValueError(
-                        "Standby components require standby_for."
-                    )
-
-            if not isinstance(config_verified, bool):
-                raise ValueError(
-                    "config_verified must be a boolean."
-                )
-
-            prepared.append((
-                component_id,
-                layer_id,
-                formation,
-                function,
-                role,
-                status,
-                standby_for,
-                int(config_verified),
-            ))
-
-        updated_at = datetime.now(timezone.utc).isoformat()
-
-        conflict_clause = (
-            """
-            ON CONFLICT(component_id) DO UPDATE SET
-                layer_id = excluded.layer_id,
-                formation = excluded.formation,
-                function = excluded.function,
-                role = excluded.role,
-                status = excluded.status,
-                standby_for = excluded.standby_for,
-                config_verified = excluded.config_verified,
-                updated_at = excluded.updated_at
-            """
-            if allow_update
-            else ""
-        )
-
         with self._lock:
             connection = self._connect()
+            committed_results = []
 
             try:
                 connection.execute("BEGIN IMMEDIATE")
 
-                connection.executemany(
-                    f"""
-                    INSERT INTO security_components (
-                        component_id,
-                        layer_id,
-                        formation,
-                        function,
-                        role,
-                        status,
-                        standby_for,
-                        config_verified,
-                        updated_at
+                for component in components:
+                    generation, verified = (
+                        self._persist_component_snapshot(
+                            connection,
+                            component,
+                            allow_update=allow_update,
+                        )
                     )
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-                    {conflict_clause}
-                    """,
-                    [
-                        (*record, updated_at)
-                        for record in prepared
-                    ],
-                )
+
+                    committed_results.append(
+                        (component, generation, verified)
+                    )
 
                 connection.commit()
-                return True
 
-            except sqlite3.IntegrityError as exc:
-                connection.rollback()
-
-                if (
-                    not allow_update
-                    and "UNIQUE constraint failed: "
-                    "security_components.component_id" in str(exc)
-                ):
-                    raise ValueError(
-                        "A component in the batch is already registered."
-                    ) from exc
-
-                raise
-
-            except Exception:
+            except BaseException:
                 connection.rollback()
                 raise
 
             finally:
                 connection.close()
+
+            for component, generation, verified in committed_results:
+                component.component_generation = generation
+                component.config_verified = verified
+
+            return True
 
 
     def get_components(self, component_id: str | None = None) -> list[dict]:
@@ -2478,6 +3780,11 @@ class EventStore:
                         """
                     ).fetchall()
 
+                for row in rows:
+                    self._validate_component_generation(
+                        row["component_generation"]
+                    )
+
                 return [
                     {
                         "component_id": row["component_id"],
@@ -2489,6 +3796,7 @@ class EventStore:
                         "standby_for": row["standby_for"],
                         "config_verified": bool(row["config_verified"]),
                         "updated_at": row["updated_at"],
+                        "component_generation": row["component_generation"],
                     }
                     for row in rows
                 ]
@@ -2503,12 +3811,22 @@ class EventStore:
         recovery_id: str,
         components: tuple,
         new_state: str,
+        *,
+        expected_snapshots: tuple[SecurityComponent, SecurityComponent] | None = None,
     ) -> bool:
         """
         Atomically persist component snapshots and their recovery outcome.
 
         Both component records and the recovery journal transition
         are committed in one SQLite transaction.
+
+        When expected_snapshots is supplied, require both
+        authoritative pre-recovery snapshots to match the
+        original component baselines before applying a
+        PREPARED recovery transition.
+
+        Terminal replay uses its existing validation contract
+        and must not supply pre-recovery snapshots.
         """
 
         if (
@@ -2555,6 +3873,65 @@ class EventStore:
         if component_ids[0] == component_ids[1]:
             raise ValueError("Component IDs must be different.")
 
+        expected_baselines = None
+
+        if expected_snapshots is not None:
+
+            if (
+                not isinstance(expected_snapshots, (tuple, list))
+                or len(expected_snapshots) != 2
+            ):
+                raise ValueError(
+                    "Exactly two expected recovery snapshots are required."
+                )
+
+            expected_baselines = {}
+
+            for baseline in expected_snapshots:
+
+                ComponentManager._validate_component(baseline)
+
+                baseline_id = baseline.component_id
+
+                if baseline_id in expected_baselines:
+                    raise ValueError(
+                        "Duplicate expected recovery snapshot identity."
+                    )
+
+                expected_baselines[baseline_id] = {
+                    "component_id": baseline_id,
+                    "layer_id": baseline.layer_id,
+                    "formation": baseline.formation.value,
+                    "function": baseline.function,
+                    "role": baseline.role.value,
+                    "status": baseline.status.value,
+                    "standby_for": baseline.standby_for,
+                    "config_verified": int(baseline.config_verified),
+                    "component_generation":
+                        baseline.component_generation,
+                }
+
+            if set(expected_baselines) != set(component_ids):
+                raise ValueError(
+                    "Expected recovery snapshots do not match "
+                    "transition component identities."
+                )
+
+            for component in components:
+
+                ComponentManager._validate_component(component)
+
+                if (
+                    expected_baselines[component.component_id][
+                        "component_generation"
+                    ]
+                    != component.component_generation
+                ):
+                    raise ValueError(
+                        "Expected recovery snapshot generation "
+                        "does not match candidate generation."
+                    )
+
         timestamp = datetime.now(timezone.utc).isoformat()
 
         with self._lock:
@@ -2570,7 +3947,8 @@ class EventStore:
                         active_component_id,
                         standby_component_id,
                         formation,
-                        layer_id
+                        layer_id,
+                        previous_status
                     FROM recovery_journal
                     WHERE recovery_id = ?
                     """,
@@ -2632,6 +4010,15 @@ class EventStore:
                     )
 
                 current_state = journal["state"]
+
+                if (
+                    expected_baselines is not None
+                    and current_state != "PREPARED"
+                ):
+                    raise ValueError(
+                        "Expected recovery snapshots require "
+                        "a PREPARED recovery record."
+                    )
 
                 if current_state not in ("PREPARED", new_state):
                     raise ValueError(
@@ -2699,188 +4086,341 @@ class EventStore:
                             "Invalid component roles for aborted recovery."
                         )
 
-                # A repeated terminal transition must not overwrite
-                # component state that may have changed since recovery.
-                if current_state == new_state:
-                    for component in components:
-                        existing = connection.execute(
-                            """
-                            SELECT
-                                layer_id,
-                                formation,
-                                function,
-                                role,
-                                status,
-                                standby_for,
-                                config_verified
-                            FROM security_components
-                            WHERE component_id = ?
-                            """,
-                            (component.component_id,),
-                        ).fetchone()
+                # Load and validate both authoritative snapshots.
+                persisted = {}
+                proposed = {}
 
-                        if existing is None:
+                unsafe_statuses = {
+                    "suspected_compromise",
+                    "compromised",
+                    "fenced",
+                }
+
+                valid_statuses = unsafe_statuses | {
+                    "healthy",
+                    "degraded",
+                    "unavailable",
+                }
+
+                state_fields = (
+                    "role",
+                    "status",
+                    "standby_for",
+                    "config_verified",
+                )
+
+                for component in components:
+                    component_id = component.component_id
+
+                    self._validate_component_generation(
+                        component.component_generation
+                    )
+
+                    existing = connection.execute(
+                        """
+                        SELECT *
+                        FROM security_components
+                        WHERE component_id = ?
+                        """,
+                        (component_id,),
+                    ).fetchone()
+
+                    if existing is None:
+                        raise ValueError(
+                            "Persisted component snapshot is missing."
+                        )
+
+                    self._resolve_component_generation(
+                        component.component_generation,
+                        existing["component_generation"],
+                        state_changed=False,
+                    )
+
+                    if expected_baselines is not None:
+
+                        expected_fields = (
+                            expected_baselines[component_id]
+                        )
+
+                        mismatched_fields = [
+                            field
+                            for field, expected_value
+                            in expected_fields.items()
+                            if existing[field] != expected_value
+                        ]
+
+                        if mismatched_fields:
                             raise ValueError(
-                                "Persisted component snapshot is missing."
+                                "Persisted recovery baseline mismatch "
+                                f"for {component_id}: "
+                                + ", ".join(mismatched_fields)
                             )
 
-                        expected = (
-                            component.layer_id,
-                            self._component_value(component.formation),
-                            component.function,
-                            self._component_value(component.role),
-                            self._component_value(component.status),
-                            component.standby_for,
-                            int(component.config_verified),
+                    formation = self._component_value(
+                        component.formation
+                    )
+
+                    if (
+                        existing["layer_id"] != component.layer_id
+                        or existing["formation"] != formation
+                        or existing["function"] != component.function
+                    ):
+                        raise ValueError(
+                            "Recovery cannot modify component topology."
                         )
 
-                        actual = (
-                            existing["layer_id"],
-                            existing["formation"],
-                            existing["function"],
-                            existing["role"],
-                            existing["status"],
-                            existing["standby_for"],
-                            existing["config_verified"],
+                    if (
+                        not isinstance(component.function, str)
+                        or not component.function.strip()
+                    ):
+                        raise ValueError(
+                            "Invalid component function."
                         )
 
-                        if actual != expected:
+                    status = self._component_value(
+                        component.status
+                    )
+
+                    if (
+                        not isinstance(status, str)
+                        or status not in valid_statuses
+                    ):
+                        raise ValueError(
+                            "Invalid component status."
+                        )
+
+                    persisted[component_id] = existing
+
+                    proposed[component_id] = {
+                        "role": self._component_value(
+                            component.role
+                        ),
+                        "status": status,
+                        "standby_for": component.standby_for,
+                        "config_verified": component.config_verified,
+                    }
+
+                # Terminal replays must match the current durable
+                # snapshots exactly, including their generations.
+                if current_state == new_state:
+                    for component in components:
+                        component_id = component.component_id
+
+                        existing = persisted[component_id]
+                        desired = proposed[component_id]
+
+                        if any(
+                            existing[field] != desired[field]
+                            for field in state_fields
+                        ):
                             raise ValueError(
                                 "Repeated recovery transition does not "
                                 "match persisted component state."
                             )
 
+                        if (
+                            desired["status"] in unsafe_statuses
+                            and desired["config_verified"]
+                        ):
+                            raise ValueError(
+                                "Unsafe component retains configuration trust."
+                            )
+
                     connection.commit()
                     return True
 
-                # Validate and persist both component snapshots.
-                for component in components:
-                    component_id = component.component_id
-                    layer_id = component.layer_id
-                    formation = self._component_value(
-                        component.formation
+                active_id = journal["active_component_id"]
+                standby_id = journal["standby_component_id"]
+
+                active_before = persisted[active_id]
+                standby_before = persisted[standby_id]
+
+                # Recovery must start from an established durable pair.
+                if (
+                    active_before["role"] != "active"
+                    or active_before["standby_for"] is not None
+                    or standby_before["role"] != "standby"
+                    or standby_before["standby_for"] != active_id
+                ):
+                    raise ValueError(
+                        "Invalid persisted pre-recovery component pair."
                     )
-                    function = component.function
-                    role = self._component_value(component.role)
-                    status = self._component_value(component.status)
-                    standby_for = component.standby_for
-                    config_verified = component.config_verified
 
-                    if (
-                        not isinstance(component_id, str)
-                        or not component_id
-                        or component_id != component_id.strip()
-                    ):
-                        raise ValueError("Invalid component ID.")
+                previous_status = journal["previous_status"]
 
-                    if (
-                        isinstance(layer_id, bool)
-                        or not isinstance(layer_id, int)
-                        or not 1 <= layer_id <= 8
-                    ):
-                        raise ValueError("Invalid component layer.")
-
-                    if formation not in ("primary", "secondary"):
-                        raise ValueError("Invalid component formation.")
-
-                    if (
-                        not isinstance(function, str)
-                        or not function.strip()
-                    ):
-                        raise ValueError("Invalid component function.")
-
-                    if role not in ("active", "standby"):
-                        raise ValueError("Invalid component role.")
-
-                    if status not in (
-                        "healthy",
-                        "degraded",
+                if (
+                    previous_status not in (
                         "unavailable",
-                        "suspected_compromise",
                         "compromised",
                         "fenced",
-                    ):
-                        raise ValueError("Invalid component status.")
-
-                    if role == "active" and standby_for is not None:
-                        raise ValueError(
-                            "Active component cannot have standby_for."
-                        )
-
-                    if role == "standby" and (
-                        not isinstance(standby_for, str)
-                        or not standby_for.strip()
-                    ):
-                        raise ValueError(
-                            "Standby component requires standby_for."
-                        )
-
-                    if not isinstance(config_verified, bool):
-                        raise ValueError(
-                            "config_verified must be a boolean."
-                        )
-
-                    connection.execute(
-                        """
-                        INSERT INTO security_components (
-                            component_id,
-                            layer_id,
-                            formation,
-                            function,
-                            role,
-                            status,
-                            standby_for,
-                            config_verified,
-                            updated_at
-                        )
-                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-                        ON CONFLICT(component_id) DO UPDATE SET
-                            layer_id = excluded.layer_id,
-                            formation = excluded.formation,
-                            function = excluded.function,
-                            role = excluded.role,
-                            status = excluded.status,
-                            standby_for = excluded.standby_for,
-                            config_verified = excluded.config_verified,
-                            updated_at = excluded.updated_at
-                        """,
-                        (
-                            component_id,
-                            layer_id,
-                            formation,
-                            function,
-                            role,
-                            status,
-                            standby_for,
-                            int(config_verified),
-                            timestamp,
-                        ),
+                    )
+                    or active_before["status"] != previous_status
+                ):
+                    raise ValueError(
+                        "Persisted active status does not match "
+                        "the recovery intent."
                     )
 
-                # Atomically transition the journal after both snapshots
-                # have been successfully written.
-                if current_state == "PREPARED":
+                if (
+                    standby_before["status"] != "healthy"
+                    or standby_before["config_verified"] != 1
+                ):
+                    raise ValueError(
+                        "Persisted standby is not healthy and "
+                        "configuration-verified."
+                    )
+
+                # Compromised components must remain fenced even when
+                # recovery is aborted.
+                required_active_status = (
+                    "fenced"
+                    if previous_status == "compromised"
+                    else previous_status
+                )
+
+                if (
+                    proposed[active_id]["status"]
+                    != required_active_status
+                ):
+                    raise ValueError(
+                        "Invalid former active status for recovery."
+                    )
+
+                if (
+                    proposed[standby_id]["status"]
+                    != standby_before["status"]
+                ):
+                    raise ValueError(
+                        "Recovery cannot silently modify "
+                        "standby health status."
+                    )
+
+                committed_results = []
+
+                # Calculate every transition before performing writes.
+                for component in components:
+                    component_id = component.component_id
+
+                    existing = persisted[component_id]
+                    desired = proposed[component_id]
+
+                    if (
+                        existing["status"] in unsafe_statuses
+                        or desired["status"] in unsafe_statuses
+                    ):
+                        desired["config_verified"] = False
+
+                    if (
+                        desired["config_verified"]
+                        and not existing["config_verified"]
+                    ):
+                        raise ValueError(
+                            "Recovery cannot restore configuration trust."
+                        )
+
+                    state_changed = any(
+                        existing[field] != desired[field]
+                        for field in state_fields
+                    )
+
+                    generation = self._resolve_component_generation(
+                        component.component_generation,
+                        existing["component_generation"],
+                        state_changed=state_changed,
+                    )
+
+                    committed_results.append(
+                        (component, generation, desired)
+                    )
+
+                # Persist only modified component states.
+                for component, generation, desired in committed_results:
+                    expected = component.component_generation
+
+                    if generation == expected:
+                        continue
+
                     cursor = connection.execute(
                         """
-                        UPDATE recovery_journal
-                        SET state = ?, updated_at = ?
-                        WHERE recovery_id = ?
-                          AND state = 'PREPARED'
+                        UPDATE security_components
+                        SET role = ?,
+                            status = ?,
+                            standby_for = ?,
+                            config_verified = ?,
+                            updated_at = ?,
+                            component_generation = ?
+                        WHERE component_id = ?
+                          AND component_generation = ?
                         """,
-                        (new_state, timestamp, recovery_id),
+                        (
+                            desired["role"],
+                            desired["status"],
+                            desired["standby_for"],
+                            int(desired["config_verified"]),
+                            timestamp,
+                            generation,
+                            component.component_id,
+                            expected,
+                        ),
                     )
 
                     if cursor.rowcount != 1:
                         raise RuntimeError(
-                            "Recovery journal transition was not applied."
+                            "Recovery component generation comparison failed."
                         )
 
-                connection.commit()
-                return True
+                # Commit the recovery outcome with both component states.
+                cursor = connection.execute(
+                    """
+                    UPDATE recovery_journal
+                    SET state = ?, updated_at = ?
+                    WHERE recovery_id = ?
+                      AND state = 'PREPARED'
+                    """,
+                    (new_state, timestamp, recovery_id),
+                )
 
-            except Exception:
+                if cursor.rowcount != 1:
+                    raise RuntimeError(
+                        "Recovery journal transition was not applied."
+                    )
+
+                for component, generation, desired in committed_results:
+                    expected = self._transaction_component_fields(component)
+                    expected.update(desired)
+                    expected["component_generation"] = generation
+
+                    self._verify_transaction_row(
+                        connection, "security_components",
+                        "component_id", component.component_id, expected,
+                    )
+
+                self._verify_transaction_row(
+                    connection, "recovery_journal",
+                    "recovery_id", recovery_id,
+                    {
+                        "state": new_state,
+                        "active_component_id": active_id,
+                        "standby_component_id": standby_id,
+                        "formation": journal["formation"],
+                        "layer_id": journal["layer_id"],
+                        "previous_status": journal["previous_status"],
+                        "updated_at": timestamp,
+                    },
+                )
+
+                connection.commit()
+
+            except BaseException:
                 connection.rollback()
                 raise
 
             finally:
                 connection.close()
+
+            # Publish generation and trust only after durable commit.
+            for component, generation, desired in committed_results:
+                component.component_generation = generation
+                component.config_verified = desired["config_verified"]
+
+            return True

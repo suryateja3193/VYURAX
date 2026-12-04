@@ -195,7 +195,26 @@ def test_unapproved_enforcement_method_is_rejected(firewall_setup):
 def test_unverified_component_cannot_authorize_action(firewall_setup):
     engine, store, manager = firewall_setup
     component = manager.get_component("L1-PRIMARY-ACTIVE")
-    component.config_verified = False
+
+    assert component.config_verified is True
+    assert component.component_generation == 0
+
+    invalidated = manager.invalidate_component_trust(
+        component.component_id,
+        expected_generation=component.component_generation,
+    )
+
+    assert invalidated.config_verified is False
+    assert invalidated.component_generation == 1
+    assert invalidated.status is ComponentStatus.HEALTHY
+
+    assert manager.get_component_snapshot(
+        component.component_id
+    ) == invalidated
+
+    # The historical snapshot must remain unchanged.
+    assert component.config_verified is True
+    assert component.component_generation == 0
 
     with pytest.raises(PermissionError, match="configuration is not verified"):
         propose_block(engine)

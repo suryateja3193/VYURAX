@@ -866,14 +866,163 @@ def test_integration_engine_requests_successful_failover(
     engine.component_manager.register(active)
     engine.component_manager.register(standby)
 
+
+    manager = engine.component_manager
+
+    active_before = manager.get_component_snapshot(
+        active.component_id
+    )
+
+    standby_before = manager.get_component_snapshot(
+        standby.component_id
+    )
+
+    assert active_before.component_generation == 0
+    assert standby_before.component_generation == 0
+
+    for original in (active, standby):
+
+        current = manager.get_component(original.component_id)
+
+        assert current == original
+        assert current is not original
+
     replacement = engine.request_failover(
         "primary-firewall",
         health_check=lambda component: True,
     )
 
-    assert replacement is standby
+    # Obtain detached snapshots of the published registry state.
+
+    published_active = manager.get_component(
+        active.component_id
+    )
+
+    published_standby = manager.get_component(
+        standby.component_id
+    )
+
+    active_after = manager.get_component_snapshot(
+        active.component_id
+    )
+
+    standby_after = manager.get_component_snapshot(
+        standby.component_id
+    )
+
+    # Validate the returned replacement identity and state.
+
+    assert replacement.component_id == standby.component_id
+
+    assert replacement == standby_after
+
     assert replacement.role == ComponentRole.ACTIVE
-    assert active.role == ComponentRole.STANDBY
+
+    assert replacement.status == ComponentStatus.HEALTHY
+
+    assert replacement.standby_for is None
+
+    assert replacement.config_verified is True
+
+    # Validate the former active component.
+
+    assert active_after.role == ComponentRole.STANDBY
+
+    assert active_after.status == ComponentStatus.UNAVAILABLE
+
+    assert active_after.standby_for == standby.component_id
+
+    assert (
+        active_after.config_verified
+        is active_before.config_verified
+    )
+
+    # Both changed component generations advance once.
+
+    assert (
+        active_after.component_generation
+        == active_before.component_generation + 1
+    )
+
+    assert (
+        standby_after.component_generation
+        == standby_before.component_generation + 1
+    )
+
+    # Recovery must preserve immutable component topology.
+
+    for before, after in (
+        (active_before, active_after),
+        (standby_before, standby_after),
+    ):
+
+        assert after.component_id == before.component_id
+        assert after.layer_id == before.layer_id
+        assert after.formation == before.formation
+        assert after.function == before.function
+
+    # Changed registry objects must be independently
+    # published instead of mutating the original references.
+
+    assert published_active is not active
+
+    assert published_standby is not standby
+
+    assert published_active == active_after
+
+    assert published_standby == standby_after
+
+    assert active == active_before
+
+    assert standby == standby_before
+
+    # The returned replacement must not expose a mutable
+    # reference to either the original or published object.
+
+    assert replacement is not standby
+
+    assert replacement is not published_standby
+
+    # Confirmed recovery must not introduce uncertainty.
+
+    manager.assert_recovery_unrestricted(
+        active.component_id,
+        standby.component_id,
+    )
+
+    assert manager._uncertain_recovery_components == set()
+
+    # Deliberately modify the detached return value.
+    # Authoritative registry snapshots must remain unchanged.
+
+    replacement.status = ComponentStatus.COMPROMISED
+    replacement.config_verified = False
+    replacement.component_generation += 1
+
+    assert replacement != standby_after
+
+    assert (
+        manager.get_component_snapshot(active.component_id)
+        == active_after
+    )
+
+    assert (
+        manager.get_component_snapshot(standby.component_id)
+        == standby_after
+    )
+
+    current_active = manager.get_component(active.component_id)
+    current_standby = manager.get_component(standby.component_id)
+
+    assert current_active == published_active == active_after
+    assert current_standby == published_standby == standby_after
+
+    assert current_active is not published_active
+    assert current_standby is not published_standby
+
+    assert active == active_before
+
+    assert standby == standby_before
 
 def test_failover_holds_cadr_operation_lock(
     integration_dependencies,

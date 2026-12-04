@@ -166,24 +166,215 @@ def test_complete_vyurax_end_to_end_workflow(tmp_path):
     # ---------------------------------------------------------
     # 4. Inject a controlled Layer 1 failure and perform ASLFR
     # ---------------------------------------------------------
-    primary_active.status = ComponentStatus.UNAVAILABLE
+    active_id = primary_active.component_id
+    standby_id = primary_standby.component_id
 
-    assert store.store_component(primary_active) is True
+    deployment_baseline = {
+        component_id: component_manager.get_component_snapshot(
+            component_id
+        )
+        for component_id in component_manager.components
+    }
+
+    assert len(deployment_baseline) == 32
+
+    assert all(
+        component.component_generation == 0
+        for component in deployment_baseline.values()
+    )
+
+    deployment_objects = {
+        component_id: component_manager.get_component(
+            component_id
+        )
+        for component_id in deployment_baseline
+    }
+
+    internal_deployment_objects = {
+        component_id: component_manager._components[component_id]
+        for component_id in deployment_baseline
+    }
+
+    assert deployment_objects == deployment_baseline
+
+    # Inject the controlled failure through the supported
+    # generation-aware component mutation interface.
+
+    failed_snapshot = component_manager.update_component_status(
+        active_id,
+        ComponentStatus.UNAVAILABLE,
+        expected_generation=(
+            deployment_baseline[active_id].component_generation
+        ),
+    )
+
+    assert failed_snapshot.status == ComponentStatus.UNAVAILABLE
+    assert failed_snapshot.role == ComponentRole.ACTIVE
+    assert failed_snapshot.config_verified is True
+    assert failed_snapshot.component_generation == 1
+
+    failed_active_object = component_manager.get_component(
+        active_id
+    )
+
+    assert failed_snapshot == failed_active_object
+    assert failed_snapshot is not failed_active_object
+    assert failed_active_object is not primary_active
+
+    assert primary_active == deployment_baseline[active_id]
+    assert primary_standby == deployment_baseline[standby_id]
+
+    recovery_baseline = {
+        component_id: component_manager.get_component_snapshot(
+            component_id
+        )
+        for component_id in deployment_baseline
+    }
+
+    assert recovery_baseline[active_id] == failed_snapshot
+
+    for component_id in deployment_baseline:
+
+        if component_id != active_id:
+
+            assert (
+                recovery_baseline[component_id]
+                == deployment_baseline[component_id]
+            )
+
+    persisted_before_recovery = {
+        record["component_id"]: record
+        for record in store.get_components()
+    }
+
+    assert len(persisted_before_recovery) == 32
+
+    assert (
+        persisted_before_recovery[active_id]["status"]
+        == "unavailable"
+    )
+
+    assert (
+        persisted_before_recovery[active_id]["component_generation"]
+        == 1
+    )
 
     replacement = engine.request_failover(
-        primary_active.component_id,
+        active_id,
         health_check=lambda component: (
             component.status == ComponentStatus.HEALTHY
             and component.config_verified is True
         ),
     )
 
-    assert replacement.component_id == primary_standby.component_id
+    committed_active = component_manager.get_component_snapshot(
+        active_id
+    )
+
+    committed_standby = component_manager.get_component_snapshot(
+        standby_id
+    )
+
+    published_active = component_manager.get_component(
+        active_id
+    )
+
+    published_standby = component_manager.get_component(
+        standby_id
+    )
+
+    assert replacement.component_id == standby_id
     assert replacement.role == ComponentRole.ACTIVE
     assert replacement.status == ComponentStatus.HEALTHY
+    assert replacement.config_verified is True
+    assert replacement.standby_for is None
 
-    assert primary_active.role == ComponentRole.STANDBY
-    assert primary_active.status == ComponentStatus.UNAVAILABLE
+    assert replacement == committed_standby
+    assert replacement is not published_standby
+    assert replacement is not primary_standby
+
+    assert committed_active.role == ComponentRole.STANDBY
+    assert committed_active.status == ComponentStatus.UNAVAILABLE
+    assert committed_active.standby_for == standby_id
+    assert committed_active.config_verified is True
+
+    assert committed_standby.role == ComponentRole.ACTIVE
+    assert committed_standby.standby_for is None
+
+    assert committed_active.component_generation == 2
+    assert committed_standby.component_generation == 1
+
+    assert (
+        committed_active.component_generation
+        == recovery_baseline[active_id].component_generation + 1
+    )
+
+    assert (
+        committed_standby.component_generation
+        == recovery_baseline[standby_id].component_generation + 1
+    )
+
+    # The registered objects are replaced, not mutated.
+
+    assert published_active is not failed_active_object
+    assert published_standby is not primary_standby
+
+    assert published_active == committed_active
+    assert published_standby == committed_standby
+
+    assert failed_active_object == recovery_baseline[active_id]
+
+    assert primary_active == deployment_baseline[active_id]
+    assert primary_standby == deployment_baseline[standby_id]
+
+    for before, after in (
+        (recovery_baseline[active_id], committed_active),
+        (recovery_baseline[standby_id], committed_standby),
+    ):
+
+        assert after.component_id == before.component_id
+        assert after.layer_id == before.layer_id
+        assert after.formation == before.formation
+        assert after.function == before.function
+
+    # Every unrelated component must remain unchanged.
+
+    assert set(component_manager.components) == set(
+        deployment_baseline
+    )
+
+    unrelated_ids = set(deployment_baseline) - {
+        active_id,
+        standby_id,
+    }
+
+    assert len(unrelated_ids) == 30
+
+    for component_id in unrelated_ids:
+
+        assert (
+            component_manager.get_component_snapshot(component_id)
+            == deployment_baseline[component_id]
+        )
+
+        current = component_manager.get_component(component_id)
+
+        assert current == deployment_objects[component_id]
+        assert current is not deployment_objects[component_id]
+
+        # Unrelated internal entries must not be replaced.
+        assert (
+            component_manager._components[component_id]
+            is internal_deployment_objects[component_id]
+        )
+
+    component_manager.assert_recovery_unrestricted(
+        active_id,
+        standby_id,
+    )
+
+    assert component_manager._uncertain_recovery_components == set()
+    assert component_manager._recovery_in_progress is False
 
     completed_recoveries = store.get_recovery_records(
         state="COMPLETED"
@@ -199,6 +390,37 @@ def test_complete_vyurax_end_to_end_workflow(tmp_path):
 
     assert persisted_active["L1-PRIMARY-ACTIVE"]["status"] == "unavailable"
     assert persisted_active["L1-PRIMARY-STANDBY"]["role"] == "active"
+
+    assert len(persisted_active) == 32
+
+    assert persisted_active[active_id]["role"] == "standby"
+    assert persisted_active[active_id]["standby_for"] == standby_id
+    assert persisted_active[active_id]["config_verified"] is True
+    assert persisted_active[active_id]["component_generation"] == 2
+
+    assert persisted_active[standby_id]["status"] == "healthy"
+    assert persisted_active[standby_id]["standby_for"] is None
+    assert persisted_active[standby_id]["config_verified"] is True
+    assert persisted_active[standby_id]["component_generation"] == 1
+
+    for component_id in unrelated_ids:
+
+        assert (
+            persisted_active[component_id]
+            == persisted_before_recovery[component_id]
+        )
+
+    assert (
+        completed_recoveries[0]["active_component_id"]
+        == active_id
+    )
+
+    assert (
+        completed_recoveries[0]["standby_component_id"]
+        == standby_id
+    )
+
+    assert completed_recoveries[0]["previous_status"] == "unavailable"
 
     # Deliver the authenticated ASLFR event to the secondary formation.
     failover_delivery = engine.propagate_pending_events()
@@ -327,3 +549,49 @@ def test_complete_vyurax_end_to_end_workflow(tmp_path):
     assert restored_replacement.role == ComponentRole.ACTIVE
 
     assert restored_replacement.formation == Formation.PRIMARY
+
+    assert restored_active.standby_for == standby_id
+    assert restored_active.config_verified is True
+    assert restored_active.component_generation == 2
+
+    assert restored_replacement.standby_for is None
+    assert restored_replacement.config_verified is True
+    assert restored_replacement.component_generation == 1
+
+    assert restored_active == committed_active
+    assert restored_replacement == committed_standby
+
+    assert restored_active is not published_active
+    assert restored_replacement is not published_standby
+
+    live_snapshots = {
+        component_id: component_manager.get_component_snapshot(
+            component_id
+        )
+        for component_id in component_manager.components
+    }
+
+    restored_snapshots = {
+        component_id: restored_manager.get_component_snapshot(
+            component_id
+        )
+        for component_id in restored_manager.components
+    }
+
+    assert len(live_snapshots) == 32
+    assert len(restored_snapshots) == 32
+
+    assert restored_snapshots == live_snapshots
+
+    for component_id in unrelated_ids:
+
+        assert (
+            restored_snapshots[component_id]
+            == deployment_baseline[component_id]
+        )
+
+    restored_manager.assert_recovery_unrestricted(
+        *restored_snapshots
+    )
+
+    assert restored_manager._recovery_in_progress is False

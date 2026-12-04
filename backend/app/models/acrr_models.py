@@ -153,16 +153,19 @@ def _require_identifier(value: str, field_name: str) -> None:
         )
 
 
+MAX_ACRR_GENERATION = (1 << 63) - 1
+
+
 def _require_generation(value: int, field_name: str) -> None:
-    """Require a non-negative integer revision."""
+    """Require a canonical SQLite-compatible generation integer."""
 
     if (
-        not isinstance(value, int)
-        or isinstance(value, bool)
-        or value < 0
+        type(value) is not int
+        or not 0 <= value <= MAX_ACRR_GENERATION
     ):
         raise ValueError(
-            f"{field_name} must be a non-negative integer."
+            f"{field_name} must be a non-negative integer "
+            "within the SQLite signed 64-bit range."
         )
 
 

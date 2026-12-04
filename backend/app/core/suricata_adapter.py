@@ -336,6 +336,10 @@ class SuricataEVEReader:
             "file_identity": identity,
         }
 
+class SuricataAuthorizationError(ValueError):
+    """Telemetry authorization failed; preserve unprocessed evidence."""
+
+
 class SuricataTelemetryAdapter:
     """Validate, authenticate, and persist Layer 1 Suricata alerts."""
 
@@ -387,6 +391,30 @@ class SuricataTelemetryAdapter:
         if not callable(getattr(component_manager, "get_component", None)):
             raise ValueError("Invalid component manager dependency.")
 
+
+        for method in (
+            "get_component_snapshot",
+            "assert_recovery_unrestricted",
+        ):
+            if not callable(getattr(component_manager, method, None)):
+                raise ValueError("Invalid component manager dependency.")
+
+        manager_lock = getattr(component_manager, "_lock", None)
+        if (
+            not callable(getattr(manager_lock, "__enter__", None))
+            or not callable(getattr(manager_lock, "__exit__", None))
+        ):
+            raise ValueError("Invalid component manager synchronization.")
+
+        manager_store = getattr(component_manager, "event_store", None)
+        if manager_store is not None and manager_store is not event_store:
+            raise ValueError("Component persistence store mismatch.")
+
+        if not callable(
+            getattr(event_store, "get_suricata_processed_records", None)
+        ):
+            raise ValueError("Event store does not support processed records.")
+
         if event_manager.local_formation not in {"primary", "secondary"}:
             raise ValueError("Invalid event manager formation.")
 
@@ -404,33 +432,52 @@ class SuricataTelemetryAdapter:
         """Require a healthy, verified Layer 1 active component."""
 
         try:
-            component = self.component_manager.get_component(
-                self.component_id
-            )
+
+            # Check recovery restrictions and capture a detached
+            # component snapshot under shared synchronization.
+
+            with self.component_manager._lock:
+
+                self.component_manager.assert_recovery_unrestricted(
+                    self.component_id
+                )
+
+                component = (
+                    self.component_manager.get_component_snapshot(
+                        self.component_id
+                    )
+                )
+
         except KeyError as exc:
-            raise ValueError(
+            raise SuricataAuthorizationError(
                 "Configured Suricata component is not registered."
             ) from exc
 
+        except PermissionError as exc:
+            raise SuricataAuthorizationError(
+                "Suricata component recovery authorization denied: "
+                f"{exc}"
+            ) from exc
+
         if component.layer_id != 1:
-            raise ValueError("Suricata component must belong to Layer 1.")
+            raise SuricataAuthorizationError("Suricata component must belong to Layer 1.")
 
         if component.formation != Formation(self.source_formation):
-            raise ValueError(
+            raise SuricataAuthorizationError(
                 "Suricata component formation does not match the event manager."
             )
 
         if component.function != "external_perimeter_defense":
-            raise ValueError("Invalid Layer 1 component function.")
+            raise SuricataAuthorizationError("Invalid Layer 1 component function.")
 
         if component.role != ComponentRole.ACTIVE:
-            raise ValueError("Only an active component can emit telemetry.")
+            raise SuricataAuthorizationError("Only an active component can emit telemetry.")
 
         if component.status != ComponentStatus.HEALTHY:
-            raise ValueError("Suricata component is not healthy.")
+            raise SuricataAuthorizationError("Suricata component is not healthy.")
 
         if component.config_verified is not True:
-            raise ValueError("Suricata component configuration is not verified.")
+            raise SuricataAuthorizationError("Suricata component configuration is not verified.")
 
     @staticmethod
     def _validate_ip(value, field_name):
@@ -725,6 +772,8 @@ class SuricataTelemetryAdapter:
                 else:
                     try:
                         event = self._create_event_from_record(item["record"])
+                    except SuricataAuthorizationError:
+                        raise
                     except ValueError:
                         outcome = "REJECTED"
                     else:

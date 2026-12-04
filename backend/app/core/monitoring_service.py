@@ -1,5 +1,6 @@
 """Read-only monitoring service for VYURAX."""
 
+from collections.abc import Mapping
 from datetime import datetime, timezone
 from typing import Any
 
@@ -175,8 +176,8 @@ class MonitoringService:
         """
         Collect best-effort live component information.
 
-        ComponentManager currently does not expose a synchronization lock.
-        This result must not be interpreted as an atomic runtime snapshot.
+        ComponentManager exposes a detached, synchronized component mapping.
+        This collection is not an atomic snapshot of the entire runtime.
         """
 
         components = getattr(
@@ -185,7 +186,7 @@ class MonitoringService:
             None,
         )
 
-        if not isinstance(components, dict):
+        if not isinstance(components, Mapping):
             raise RuntimeError(
                 "ComponentManager live component collection is unavailable."
             )
