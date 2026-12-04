@@ -1377,6 +1377,10 @@ def test_persist_component_transition_rolls_back_on_database_write_failure(
         def __init__(self, connection):
             self.connection = connection
 
+        @property
+        def in_transaction(self):
+            return self.connection.in_transaction
+
         def execute(self, sql, parameters=()):
             nonlocal write_count
 

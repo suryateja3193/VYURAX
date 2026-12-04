@@ -1072,6 +1072,20 @@ class ComponentManager:
                         requested.intersection(owners)
                     )
 
+                shared_restrictions = (
+                    self.event_store.get_operation_restrictions(
+                        *sorted(requested)
+                    )
+                )
+
+                if (
+                    type(shared_restrictions) is not set
+                    or not shared_restrictions <= requested
+                ):
+                    raise ValueError("Invalid operation restrictions.")
+
+                durable_restrictions.update(shared_restrictions)
+
             except Exception as exc:
 
                 raise PermissionError(

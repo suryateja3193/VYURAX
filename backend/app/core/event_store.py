@@ -26,6 +26,15 @@ from backend.app.core.component_manager import (
 MAX_STRATEGY_GENERATION = (1 << 63) - 1
 
 
+from backend.app.core.operation_ownership import (
+    acquire_operation_claims,
+    require_operation_claims,
+    release_operation_claims,
+    restricted_operation_components,
+    check_operation_conflicts,
+)
+
+
 class EventStore:
     """
     SQLite-backed durable storage for VYURAX security events.
@@ -1044,6 +1053,244 @@ class EventStore:
             connection.close()
 
 
+
+    @staticmethod
+    def _validate_acrr_preparation_baseline(connection, record, context):
+        """Validate durable recovery, component and strategy bindings."""
+
+        recovery = connection.execute(
+            "SELECT * FROM recovery_journal WHERE recovery_id = ?",
+            (record.recovery_id,),
+        ).fetchone()
+
+        if recovery is None or any(
+            recovery[key] != value
+            for key, value in {
+                "state": "COMPLETED",
+                "active_component_id": record.component_id,
+                "standby_component_id": record.active_component_id,
+                "formation": record.formation,
+                "layer_id": record.layer_id,
+            }.items()
+        ):
+            raise PermissionError("Invalid completed recovery binding.")
+
+        if recovery["previous_status"] not in ("compromised", "fenced"):
+            raise PermissionError("Recovery is not eligible for remediation.")
+
+        expected_components = (
+            {
+                "component_id": record.component_id,
+                "role": "standby",
+                "status": "fenced",
+                "standby_for": record.active_component_id,
+                "config_verified": 0,
+                "component_generation": record.component_generation,
+            },
+            {
+                "component_id": record.active_component_id,
+                "role": "active",
+                "status": "healthy",
+                "standby_for": None,
+                "config_verified": 1,
+                "component_generation": record.active_component_generation,
+            },
+        )
+
+        for expected in expected_components:
+            expected.update({
+                "formation": record.formation,
+                "layer_id": record.layer_id,
+                "function": record.function,
+            })
+
+            row = connection.execute(
+                "SELECT * FROM security_components WHERE component_id = ?",
+                (expected["component_id"],),
+            ).fetchone()
+
+            if row is None or any(
+                row[key] != value for key, value in expected.items()
+            ):
+                raise PermissionError("Remediation component baseline mismatch.")
+
+        revision = connection.execute(
+            """
+            SELECT strategy_generation, active_strategy_id,
+                   configuration_digest
+            FROM defensive_strategy_revisions
+            WHERE formation = ? AND layer_id = ?
+            """,
+            (record.formation, record.layer_id),
+        ).fetchone()
+
+        if revision is None or tuple(revision) != (
+            context.strategy_generation,
+            context.active_strategy_id,
+            context.strategy_configuration_digest,
+        ):
+            raise PermissionError("Remediation strategy baseline mismatch.")
+
+        if restricted_operation_components(
+            connection, (record.active_component_id,)
+        ):
+            raise PermissionError("Active partner has unresolved ownership.")
+
+    def create_remediation_record(self, record, context, *, actor_id):
+        """Atomically create a PREPARED remediation and exclusive claim.
+
+        This is a persistence contract, not remediation execution,
+        operator authentication or permission to restore trust.
+        """
+        from backend.app.models.acrr_models import (
+            RemediationRecord, RemediationState,
+        )
+        from backend.app.core.trust_generation import (
+            validate_remediation_generation,
+            require_operational_generation_capacity,
+        )
+
+        if type(record) is not RemediationRecord:
+            raise ValueError("Expected a RemediationRecord.")
+
+        validate_remediation_generation(record, context)
+        require_operational_generation_capacity(context)
+
+        if record.state is not RemediationState.PREPARED:
+            raise ValueError("New remediation must be PREPARED.")
+
+        if record.created_at != record.updated_at:
+            raise ValueError("Initial remediation timestamps must match.")
+
+        if record.completed_at is not None or record.failure_reason is not None:
+            raise ValueError("Invalid initial remediation outcome.")
+
+        for value in (record.recovery_id, actor_id):
+            if (
+                type(value) is not str
+                or not value
+                or value != value.strip()
+                or chr(0) in value
+            ):
+                raise ValueError("Invalid ownership identifier.")
+
+            value.encode("utf-8")
+
+        fields = {
+            "remediation_id": record.remediation_id,
+            "recovery_id": record.recovery_id,
+            "component_id": record.component_id,
+            "active_component_id": record.active_component_id,
+            "formation": record.formation,
+            "layer_id": record.layer_id,
+            "function": record.function,
+            "state": record.state.value,
+            "component_generation": record.component_generation,
+            "active_component_generation": record.active_component_generation,
+            "strategy_generation": record.strategy_generation,
+            "policy_version": record.policy_version,
+            "reason": record.reason,
+            "created_at": record.created_at.isoformat(),
+            "updated_at": record.updated_at.isoformat(),
+            "completed_at": None,
+            "failure_reason": None,
+        }
+
+        history = {
+            "remediation_id": record.remediation_id,
+            "transition_sequence": 1,
+            "previous_state": None,
+            "new_state": "PREPARED",
+            "reason": record.reason,
+            "actor_id": actor_id,
+            "created_at": fields["created_at"],
+        }
+
+        with self._lock:
+            connection = self._connect()
+
+            try:
+                connection.execute("BEGIN IMMEDIATE")
+
+                self._validate_acrr_preparation_baseline(
+                    connection, record, context
+                )
+
+                if restricted_operation_components(
+                    connection, (record.component_id,)
+                ):
+                    raise PermissionError("Remediation target already owned.")
+
+                for table, values in (
+                    ("remediation_journal", fields),
+                    ("remediation_state_history", history),
+                ):
+                    columns = ", ".join(values)
+                    placeholders = ", ".join("?" for _ in values)
+
+                    cursor = connection.execute(
+                        f"INSERT INTO {table} ({columns}) "
+                        f"VALUES ({placeholders})",
+                        tuple(values.values()),
+                    )
+
+                    if cursor.rowcount != 1:
+                        raise RuntimeError("Remediation preparation write failed.")
+
+                acquire_operation_claims(
+                    connection, "ACRR", record.remediation_id
+                )
+
+                require_operation_claims(
+                    connection, "ACRR", record.remediation_id
+                )
+
+                for table, expected in (
+                    ("remediation_journal", fields),
+                    ("remediation_state_history", history),
+                ):
+                    rows = connection.execute(
+                        f"SELECT * FROM {table} WHERE remediation_id = ?",
+                        (record.remediation_id,),
+                    ).fetchall()
+
+                    if len(rows) != 1 or any(
+                        rows[0][key] != value
+                        for key, value in expected.items()
+                    ):
+                        raise RuntimeError("Remediation preparation readback failed.")
+
+                self._validate_acrr_preparation_baseline(
+                    connection, record, context
+                )
+
+                connection.commit()
+                return True
+
+            except BaseException:
+                connection.rollback()
+                raise
+
+            finally:
+                connection.close()
+
+    def get_operation_restrictions(self, *component_ids):
+        """Return components restricted by durable operation ownership."""
+        connection = self._connect()
+
+        try:
+            connection.execute("BEGIN")
+            restricted = restricted_operation_components(
+                connection, component_ids
+            )
+            connection.commit()
+            return restricted
+        except BaseException:
+            connection.rollback()
+            raise
+        finally:
+            connection.close()
+
     def create_recovery_record(
         self,
         recovery_id: str,
@@ -1193,6 +1440,30 @@ class EventStore:
 
             if cursor.rowcount != 1:
                 raise RuntimeError("Recovery intent insertion failed.")
+
+            participants = connection.execute(
+                """
+                SELECT COUNT(*) FROM security_components
+                WHERE component_id IN (?, ?)
+                """,
+                (active_component_id, standby_component_id),
+            ).fetchone()[0]
+
+            if participants == 2:
+                acquire_operation_claims(
+                    connection, "ASLFR", recovery_id
+                )
+            else:
+                # Compatibility for non-operational legacy journals.
+                # Such records cannot authorize component transitions.
+                if expected_snapshots is not None:
+                    raise PermissionError(
+                        "Recovery participants are not persisted."
+                    )
+
+                check_operation_conflicts(
+                    connection, "ASLFR", recovery_id
+                )
 
             self._verify_transaction_row(
                 connection, "recovery_journal",
@@ -3536,6 +3807,13 @@ class EventStore:
             )
 
             if state_changed and not emergency:
+                if restricted_operation_components(
+                    connection, (component.component_id,)
+                ):
+                    raise PermissionError(
+                        "Component has unresolved operation ownership."
+                    )
+
                 owner = connection.execute(
                     """
                     SELECT recovery_id FROM recovery_journal
@@ -4333,6 +4611,10 @@ class EventStore:
                         (component, generation, desired)
                     )
 
+                require_operation_claims(
+                    connection, "ASLFR", recovery_id
+                )
+
                 # Persist only modified component states.
                 for component, generation, desired in committed_results:
                     expected = component.component_generation
@@ -4384,6 +4666,11 @@ class EventStore:
                     raise RuntimeError(
                         "Recovery journal transition was not applied."
                     )
+
+                if release_operation_claims(
+                    connection, "ASLFR", recovery_id
+                ) is not True:
+                    raise RuntimeError("Recovery ownership release failed.")
 
                 for component, generation, desired in committed_results:
                     expected = self._transaction_component_fields(component)
