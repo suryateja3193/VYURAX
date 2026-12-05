@@ -244,7 +244,7 @@ def test_missing_firewall_audit_store_is_reported_unavailable(
 
     assert result["available"] is False
     assert result["data"] is None
-    assert "No firewall audit store" in result["error"]
+    assert result["error"] == "MONITORING_SOURCE_UNAVAILABLE"
 
 
 def test_health_reports_available_and_unavailable_sources(
@@ -324,7 +324,8 @@ def test_health_isolates_individual_source_failures(
 
     assert failed_source["available"] is False
     assert failed_source["data"] is None
-    assert f"Injected {source} failure" in failed_source["error"]
+    assert failed_source["error"] == "MONITORING_SOURCE_UNAVAILABLE"
+    assert f"Injected {source} failure" not in str(failed_source)
 
     for name, source_result in result["sources"].items():
         if name != source:
@@ -356,9 +357,10 @@ def test_overview_preserves_other_sections_when_one_source_fails(
     result = service.get_overview()
 
     assert result["formations"]["available"] is False
-    assert "Injected formation collection failure" in (
-        result["formations"]["error"]
+    assert result["formations"]["error"] == (
+        "MONITORING_SOURCE_UNAVAILABLE"
     )
+    assert "Injected formation collection failure" not in str(result)
 
     assert result["components"]["live"]["available"] is True
     assert result["aslfr"]["available"] is True

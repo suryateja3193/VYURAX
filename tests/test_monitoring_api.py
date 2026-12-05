@@ -212,6 +212,7 @@ def test_monitoring_health_api_reports_degraded_source(
     assert result["available_sources"] == 5
     assert result["total_sources"] == 6
     assert result["sources"]["cadr"]["available"] is False
-    assert "Injected CADR API failure" in (
-        result["sources"]["cadr"]["error"]
+    assert result["sources"]["cadr"]["error"] == (
+        "MONITORING_SOURCE_UNAVAILABLE"
     )
+    assert "Injected CADR API failure" not in response.text

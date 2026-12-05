@@ -4,6 +4,10 @@ from collections.abc import Mapping
 from datetime import datetime, timezone
 from typing import Any
 
+from backend.app.core.acrr_monitoring import (
+    ACRRMonitoringReader,
+)
+
 
 class MonitoringService:
     """
@@ -29,6 +33,8 @@ class MonitoringService:
         cadr_engine,
         integration_engine,
         firewall_audit_store=None,
+        *,
+        acrr_reader=None,
     ):
         self._require_methods(
             "component_manager",
@@ -59,6 +65,17 @@ class MonitoringService:
         self.cadr_engine = cadr_engine
         self.integration_engine = integration_engine
         self.firewall_audit_store = firewall_audit_store
+
+        if (
+            acrr_reader is not None
+            and type(acrr_reader) is not ACRRMonitoringReader
+        ):
+
+            raise ValueError(
+                "Invalid ACRR monitoring reader."
+            )
+
+        self._acrr_reader = acrr_reader
 
     @staticmethod
     def _require_methods(
@@ -112,13 +129,13 @@ class MonitoringService:
                 "error": None,
             }
 
-        except Exception as exc:
+        except Exception:
             return {
                 "source": source_name,
                 "available": False,
                 "collected_at": collected_at,
                 "data": None,
-                "error": f"{type(exc).__name__}: {exc}",
+                "error": "MONITORING_SOURCE_UNAVAILABLE",
             }
 
     def get_health(self) -> dict:
@@ -468,4 +485,52 @@ class MonitoringService:
             "cadr": self.get_cadr(),
             "events": self.get_events(),
             "firewall_audit": self.get_audit(),
+        }
+
+
+    def get_acrr(self) -> dict:
+        """Collect historical ACRR monitoring without authorization.
+
+        ACRR availability is independent of legacy health
+        accounting. Reader failures are sanitized.
+        """
+
+        error = "ACRR_READER_NOT_CONFIGURED"
+
+        if self._acrr_reader is not None:
+
+            try:
+
+                return self._acrr_reader.snapshot()
+
+            except Exception:
+
+                # Do not expose exception text, database
+                # locations or private runtime information.
+
+                error = "ACRR_SNAPSHOT_UNAVAILABLE"
+
+        return {
+            "collected_at": self._timestamp(),
+            "read_only": True,
+            "classification": "HISTORICAL_MONITORING",
+            "operational_authorization": False,
+            "evidence_authentication_performed": False,
+            "approval_authentication_performed": False,
+            "available_sources": 0,
+            "total_sources": 5,
+            "sources": {
+                name: {
+                    "status": "unavailable",
+                    "data": None,
+                    "error": error,
+                }
+                for name in (
+                    "remediations",
+                    "verification_evidence",
+                    "approvals",
+                    "ownership",
+                    "orchestration",
+                )
+            },
         }

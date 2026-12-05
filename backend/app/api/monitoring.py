@@ -6,6 +6,44 @@ from fastapi import APIRouter, Depends, Header, HTTPException, Request
 
 from backend.app.core.monitoring_service import MonitoringService
 
+from fastapi.responses import JSONResponse
+from fastapi.routing import APIRoute
+from starlette.exceptions import HTTPException as StarletteHTTPException
+
+
+MONITORING_SECURITY_HEADERS = {
+    "Cache-Control": "no-store",
+    "Pragma": "no-cache",
+    "Expires": "0",
+}
+
+
+class MonitoringSecurityRoute(APIRoute):
+    """Apply a consistent cache boundary to monitoring responses."""
+
+    def get_route_handler(self):
+        original_handler = super().get_route_handler()
+
+        async def secure_handler(request):
+            try:
+                response = await original_handler(request)
+
+            except StarletteHTTPException as exc:
+                headers = dict(exc.headers or {})
+                headers.update(MONITORING_SECURITY_HEADERS)
+
+                raise StarletteHTTPException(
+                    status_code=exc.status_code,
+                    detail=exc.detail,
+                    headers=headers,
+                ) from None
+
+            response.headers.update(MONITORING_SECURITY_HEADERS)
+
+            return response
+
+        return secure_handler
+
 
 def require_monitoring_api_key(
     request: Request,
@@ -25,6 +63,15 @@ def require_monitoring_api_key(
             detail="Monitoring API authentication is not configured.",
         )
 
+    supplied_headers = request.headers.getlist("X-API-Key")
+
+    if len(supplied_headers) != 1:
+        raise HTTPException(
+            status_code=401,
+            detail="Invalid or missing monitoring API key.",
+            headers={"WWW-Authenticate": "ApiKey"},
+        )
+
     if not isinstance(x_api_key, str) or not secrets.compare_digest(
         x_api_key.encode("utf-8"),
         configured_key.encode("utf-8"),
@@ -40,6 +87,7 @@ router = APIRouter(
     prefix="/api/v1/monitoring",
     tags=["Monitoring"],
     dependencies=[Depends(require_monitoring_api_key)],
+    route_class=MonitoringSecurityRoute,
 )
 
 
@@ -131,3 +179,15 @@ def monitoring_audit(
     """Return firewall action audit history."""
 
     return service.get_audit()
+
+
+@router.get("/acrr")
+def monitoring_acrr(
+    service: MonitoringService = Depends(get_monitoring_service),
+):
+    """Return a read-only historical ACRR monitoring snapshot."""
+
+    return JSONResponse(
+        content=service.get_acrr(),
+        headers=MONITORING_SECURITY_HEADERS,
+    )

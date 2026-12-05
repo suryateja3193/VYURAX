@@ -5,6 +5,9 @@ from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from pathlib import Path
 
+from backend.app.core.acrr_monitoring import (
+    ACRRMonitoringReader,
+)
 from backend.app.core.aslfr_engine import ASLFREngine
 from backend.app.core.cadr_engine import CADREngine
 from backend.app.core.component_manager import (
@@ -255,6 +258,17 @@ def _build_runtime(
         outbox_store=event_store,
     )
 
+    try:
+
+        acrr_reader = ACRRMonitoringReader(event_store)
+
+    except (OSError, ValueError):
+
+        # An unavailable monitoring reader must not
+        # prevent otherwise valid runtime startup.
+
+        acrr_reader = None
+
     monitoring_service = MonitoringService(
         component_manager=component_manager,
         aslfr_engine=aslfr_engine,
@@ -262,6 +276,7 @@ def _build_runtime(
         cadr_engine=cadr_engine,
         integration_engine=integration_engine,
         firewall_audit_store=event_store,
+        acrr_reader=acrr_reader,
     )
 
     return VYURAXRuntime(

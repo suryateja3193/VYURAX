@@ -1067,6 +1067,131 @@
             }
         }
 
+
+        /* ACRR historical monitoring extension */
+
+        #acrr {
+            margin-top: 18px;
+            margin-bottom: 18px;
+            min-width: 0;
+        }
+
+        #acrr .acrr-grid {
+            display: grid;
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+            gap: 14px;
+        }
+
+        #acrr .acrr-card {
+            min-width: 0;
+            padding: 15px;
+            border: 1px solid var(--border);
+            border-radius: 9px;
+            background: rgba(8, 19, 33, 0.75);
+        }
+
+        #acrr .acrr-card h3 {
+            margin-bottom: 12px;
+            color: var(--cyan-soft);
+        }
+
+        #acrr .acrr-status {
+            margin-bottom: 12px;
+            overflow-wrap: anywhere;
+        }
+
+        #acrr .acrr-table {
+            margin-top: 12px;
+            max-height: 360px;
+            overflow: auto;
+        }
+
+        #acrr .acrr-table table {
+            table-layout: fixed;
+            min-width: 460px;
+        }
+
+        #acrr .acrr-table th {
+            position: sticky;
+            top: 0;
+            background: #0c1728;
+        }
+
+        #acrr .acrr-available {
+            color: var(--green);
+        }
+
+        #acrr .acrr-unavailable {
+            color: var(--yellow);
+        }
+
+        #acrr .acrr-invalid {
+            color: var(--red);
+        }
+
+        #acrr .data-row > * {
+            min-width: 0;
+            overflow-wrap: anywhere;
+        }
+
+        .sidebar {
+            overflow-y: auto;
+        }
+
+        @media (max-width: 760px) {
+            #acrr .acrr-grid {
+                grid-template-columns: minmax(0, 1fr);
+            }
+
+            .sidebar {
+                overflow-y: visible;
+            }
+        }
+
+
+        /* ACRR responsive layout refinement */
+
+        #acrr {
+            grid-column: 1 / -1;
+            container-type: inline-size;
+        }
+
+        #acrr .acrr-card.full-width {
+            grid-column: 1 / -1;
+        }
+
+        #acrr .acrr-grid {
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+        }
+
+        #acrr .metrics-grid {
+            grid-template-columns: repeat(4, minmax(0, 1fr));
+        }
+
+        #acrr .metric-card,
+        #acrr .acrr-card {
+            min-width: 0;
+            overflow-wrap: anywhere;
+        }
+
+        @container (max-width: 680px) {
+            #acrr .metrics-grid {
+                grid-template-columns: repeat(2, minmax(0, 1fr));
+            }
+        }
+
+        @container (max-width: 520px) {
+            #acrr .acrr-grid {
+                grid-template-columns: minmax(0, 1fr);
+            }
+        }
+
+        @container (max-width: 300px) {
+            #acrr .metrics-grid {
+                grid-template-columns: minmax(0, 1fr);
+            }
+        }
+
     </style>
 </head>
 
@@ -1091,6 +1216,7 @@
             <a class="nav-link" href="#formations"><span class="nav-icon">⟳</span> Formations</a>
             <a class="nav-link" href="#aslfr"><span class="nav-icon">⛨</span> ASLFR Recovery</a>
             <a class="nav-link" href="#cadr"><span class="nav-icon">⤢</span> CADR Operations</a>
+            <a class="nav-link" href="#acrr"><span class="nav-icon">⛨</span> ACRR Monitoring</a>
             <a class="nav-link" href="#events"><span class="nav-icon">⌁</span> Event Monitoring</a>
             <a class="nav-link" href="#firewall-audit"><span class="nav-icon">▤</span> Firewall Audit</a>
             <a class="nav-link" href="#diagnostics"><span class="nav-icon">⌘</span> Diagnostics</a>
@@ -1289,6 +1415,107 @@
                     <div id="cadrStatus" class="muted">Loading...</div>
                 </section>
 
+
+            <section class="panel full-width" id="acrr"
+                     aria-labelledby="acrrHeading">
+                <div class="panel-heading">
+                    <div>
+                        <div class="eyebrow">AUTONOMOUS RECOVERY INTELLIGENCE</div>
+                        <h2 id="acrrHeading">ACRR Command Center</h2>
+                        <p>Historical remediation and recovery monitoring</p>
+                    </div>
+                    <span class="badge">READ-ONLY</span>
+                </div>
+
+                <div class="operational-note">
+                    <strong>Monitoring boundary:</strong>
+                    Historical evidence and approval metadata do not establish
+                    current trust or operational authorization.
+                    Laboratory orchestration is simulation only.
+                </div>
+
+                <p id="acrrCollectionStatus" class="acrr-status"
+                   role="status">
+                    Awaiting authenticated ACRR monitoring data.
+                </p>
+
+                <div class="metrics-grid">
+                    <article class="metric-card">
+                        <div class="metric-label">Remediation records</div>
+                        <div class="metric-value" id="acrrTotal">—</div>
+                    </article>
+                    <article class="metric-card">
+                        <div class="metric-label">Unresolved operations</div>
+                        <div class="metric-value" id="acrrUnresolved">—</div>
+                    </article>
+                    <article class="metric-card">
+                        <div class="metric-label">Verification evidence</div>
+                        <div class="metric-value" id="acrrEvidenceTotal">—</div>
+                    </article>
+                    <article class="metric-card">
+                        <div class="metric-label">Approval records</div>
+                        <div class="metric-value" id="acrrApprovalTotal">—</div>
+                    </article>
+                </div>
+
+                <div class="acrr-grid">
+                    <article class="acrr-card">
+                        <h3>Remediation Lifecycle</h3>
+                        <div id="acrrLifecycle"></div>
+                    </article>
+
+                    <article class="acrr-card">
+                        <h3>Source Availability</h3>
+                        <div id="acrrSourceStatus"></div>
+                    </article>
+
+                    <article class="acrr-card">
+                        <h3>Historical Verification Outcomes</h3>
+                        <div id="acrrEvidenceSummary"></div>
+                        <p class="muted">
+                            Monitoring-time evidence authentication is not performed.
+                        </p>
+                    </article>
+
+                    <article class="acrr-card">
+                        <h3>Approval Dispositions</h3>
+                        <div id="acrrApprovalSummary"></div>
+                        <p class="muted">
+                            Monitoring-time approval authentication is not performed.
+                        </p>
+                    </article>
+
+                    <article class="acrr-card full-width">
+                        <h3>Remediation Journal</h3>
+                        <div id="acrrRemediationRecords"></div>
+                    </article>
+
+                    <article class="acrr-card full-width">
+                        <h3>Verification Evidence Metadata</h3>
+                        <div id="acrrEvidenceRecords"></div>
+                    </article>
+
+                    <article class="acrr-card full-width">
+                        <h3>Approval Metadata</h3>
+                        <div id="acrrApprovalRecords"></div>
+                    </article>
+
+                    <article class="acrr-card full-width">
+                        <h3>ACRR Operation Ownership</h3>
+                        <div id="acrrOwnershipRecords"></div>
+                    </article>
+
+                    <article class="acrr-card full-width">
+                        <h3>Controlled Laboratory Orchestration</h3>
+                        <p class="muted">
+                            SIMULATION ONLY — no operational execution authority.
+                        </p>
+                        <div id="acrrOrchestrationSummary"></div>
+                        <div id="acrrOrchestrationRecords"></div>
+                    </article>
+                </div>
+            </section>
+
                 <section class="panel full-width" id="events">
                     <div class="panel-heading">
                         <div>
@@ -1405,29 +1632,33 @@ function setUnavailable(id, message) {
     $(id).textContent = message;
 }
 
-async function fetchSection(name) {
+async function fetchSection(name, apiKey = monitoringApiKey) {
     const response = await fetch(`${API}/${name}`, {
         method: "GET",
         headers: {
             "Accept": "application/json",
-            "X-API-Key": monitoringApiKey
+            "X-API-Key": apiKey
         },
         cache: "no-store"
     });
 
     if (!response.ok) {
-        let detail = "";
+        const error = new Error(`${name}: HTTP ${response.status}`);
+        error.httpStatus = response.status;
+        error.authenticationUnavailable = false;
 
-        try {
-            const body = await response.json();
-            detail = typeof body.detail === "string" ? body.detail : "";
-        } catch {
-            detail = "";
+        if (response.status === 503) {
+            try {
+                const body = await response.json();
+                error.authenticationUnavailable =
+                    body?.detail ===
+                    "Monitoring API authentication is not configured.";
+            } catch {
+                // Never expose arbitrary server response content.
+            }
         }
 
-        throw new Error(
-            `${name}: HTTP ${response.status}${detail ? `: ${detail}` : ""}`
-        );
+        throw error;
     }
 
     return response.json();
@@ -1687,7 +1918,653 @@ function renderAudit(result) {
         : '<tr><td colspan="3">No audit records.</td></tr>';
 }
 
+
+const ACRR_SOURCE_NAMES = [
+    "remediations",
+    "verification_evidence",
+    "approvals",
+    "ownership",
+    "orchestration"
+];
+
+const ACRR_STATES = [
+    "PREPARED",
+    "QUARANTINED",
+    "EVIDENCE_PRESERVED",
+    "REMEDIATING",
+    "VERIFYING",
+    "AWAITING_APPROVAL",
+    "REINTEGRATING",
+    "COMPLETED",
+    "FAILED",
+    "REQUIRES_RECONCILIATION"
+];
+
+const ACRR_METRICS = [
+    "acrrTotal",
+    "acrrUnresolved",
+    "acrrEvidenceTotal",
+    "acrrApprovalTotal"
+];
+
+const ACRR_PANELS = [
+    "acrrLifecycle",
+    "acrrSourceStatus",
+    "acrrEvidenceSummary",
+    "acrrApprovalSummary",
+    "acrrRemediationRecords",
+    "acrrEvidenceRecords",
+    "acrrApprovalRecords",
+    "acrrOwnershipRecords",
+    "acrrOrchestrationSummary",
+    "acrrOrchestrationRecords"
+];
+
+function acrrText(value) {
+    if (typeof value === "boolean") {
+        return value ? "Yes" : "No";
+    }
+
+    if (typeof value === "string") {
+        return value.slice(0, 512);
+    }
+
+    if (typeof value === "number" && Number.isFinite(value)) {
+        return String(value);
+    }
+
+    return "—";
+}
+
+function acrrCount(value) {
+    return Number.isSafeInteger(value) && value >= 0
+        ? String(value)
+        : "—";
+}
+
+function clearACRR(message) {
+    $("acrrCollectionStatus").textContent = message;
+
+    for (const id of ACRR_METRICS) {
+        $(id).textContent = "—";
+    }
+
+    for (const id of ACRR_PANELS) {
+        $(id).replaceChildren();
+        $(id).textContent = message;
+    }
+}
+
+function acrrRow(parent, label, value, status = "") {
+    const row = document.createElement("div");
+    row.className = "data-row";
+
+    const name = document.createElement("span");
+    name.textContent = acrrText(label);
+
+    const content = document.createElement("strong");
+    content.textContent = acrrText(value);
+
+    if (["available", "unavailable", "invalid"].includes(status)) {
+        content.className = `acrr-${status}`;
+    }
+
+    row.append(name, content);
+    parent.append(row);
+}
+
+
+function acrrObject(value) {
+    return value !== null &&
+        typeof value === "object" &&
+        !Array.isArray(value);
+}
+
+function acrrInteger(value) {
+    return Number.isSafeInteger(value) && value >= 0;
+}
+
+function acrrIdentity(value) {
+    return typeof value === "string" &&
+        value.trim().length > 0;
+}
+
+function acrrRecordIdentity(records, field) {
+    const identities = new Set();
+
+    for (const record of records) {
+        if (!acrrObject(record) ||
+            !acrrIdentity(record[field]) ||
+            identities.has(record[field])) {
+            return false;
+        }
+
+        identities.add(record[field]);
+    }
+
+    return true;
+}
+
+function acrrCountsMatch(counts, records, field, allowed) {
+    if (!acrrObject(counts)) {
+        return false;
+    }
+
+    const actual = new Map();
+
+    for (const record of records) {
+        const value = record[field];
+
+        if (!allowed.includes(value)) {
+            return false;
+        }
+
+        actual.set(value, (actual.get(value) || 0) + 1);
+    }
+
+    for (const [key, value] of Object.entries(counts)) {
+        if (!allowed.includes(key) ||
+            !acrrInteger(value) ||
+            value !== (actual.get(key) || 0)) {
+            return false;
+        }
+    }
+
+    for (const [key, value] of actual.entries()) {
+        if (!Object.hasOwn(counts, key) ||
+            counts[key] !== value) {
+            return false;
+        }
+    }
+
+    return true;
+}
+
+function acrrHistoricalRecord(record) {
+    return record.authentication_established === false &&
+        record.authorization_established === false;
+}
+
+function acrrValidSourceData(name, data) {
+    if (!acrrObject(data) ||
+        !Array.isArray(data.records) ||
+        !data.records.every(acrrObject)) {
+        return false;
+    }
+
+    const records = data.records;
+
+    const specifications = {
+        remediations: {
+            maximum: 1024,
+            identity: "remediation_id",
+            total: "total"
+        },
+        verification_evidence: {
+            maximum: 8192,
+            identity: "verification_id",
+            total: "total"
+        },
+        approvals: {
+            maximum: 4096,
+            identity: "approval_id",
+            total: "total"
+        },
+        ownership: {
+            maximum: 1024,
+            identity: "remediation_id",
+            total: "unresolved_remediations"
+        },
+        orchestration: {
+            maximum: 4096,
+            identity: "request_id",
+            total: "total"
+        }
+    };
+
+    const specification = specifications[name];
+
+    if (!specification ||
+        records.length > specification.maximum ||
+        !acrrInteger(data[specification.total]) ||
+        data[specification.total] !== records.length ||
+        !acrrRecordIdentity(records, specification.identity)) {
+        return false;
+    }
+
+    if (name === "remediations") {
+        return acrrCountsMatch(
+            data.state_counts,
+            records,
+            "state",
+            ACRR_STATES
+        ) &&
+        acrrInteger(data.unresolved) &&
+        data.unresolved <= data.total &&
+        records.every(record =>
+            acrrIdentity(record.component_id) &&
+            acrrIdentity(record.formation) &&
+            acrrInteger(record.lifecycle_sequence) &&
+            record.lifecycle_sequence > 0
+        );
+    }
+
+    if (name === "verification_evidence") {
+        return data.classification === "HISTORICAL_METADATA" &&
+            acrrCountsMatch(
+                data.outcome_counts,
+                records,
+                "result",
+                ["PASSED", "FAILED", "INCONCLUSIVE"]
+            ) &&
+            records.every(record =>
+                acrrHistoricalRecord(record) &&
+                acrrIdentity(record.remediation_id) &&
+                [
+                    "CONFIGURATION_INTEGRITY",
+                    "SOFTWARE_INTEGRITY",
+                    "CREDENTIAL_SECURITY",
+                    "ISOLATION_VERIFICATION",
+                    "FUNCTIONAL_HEALTH",
+                    "SECURITY_ASSESSMENT"
+                ].includes(record.verification_type) &&
+                typeof record.expired_at_collection === "boolean"
+            );
+    }
+
+    if (name === "approvals") {
+        return data.classification === "HISTORICAL_METADATA" &&
+            acrrCountsMatch(
+                data.disposition_counts,
+                records,
+                "disposition",
+                [
+                    "RECORDED",
+                    "NOT_YET_EFFECTIVE",
+                    "EXPIRED",
+                    "REVOKED",
+                    "CONSUMED"
+                ]
+            ) &&
+            records.every(record =>
+                acrrHistoricalRecord(record) &&
+                acrrIdentity(record.remediation_id) &&
+                acrrIdentity(record.decision)
+            );
+    }
+
+    if (name === "ownership") {
+        return data.classification === "HISTORICAL_OWNERSHIP" &&
+            records.every(record =>
+                acrrIdentity(record.component_id) &&
+                ACRR_STATES.includes(record.state) &&
+                !["COMPLETED", "FAILED"].includes(record.state) &&
+                record.claim_validation === "STRUCTURALLY_VALID"
+            );
+    }
+
+    if (name === "orchestration") {
+        return data.classification === "CONTROLLED_LABORATORY" &&
+            acrrCountsMatch(
+                data.state_counts,
+                records,
+                "state",
+                [
+                    "PREPARED",
+                    "DISPATCHING",
+                    "VALIDATED",
+                    "UNCERTAIN"
+                ]
+            ) &&
+            records.every(record =>
+                acrrIdentity(record.remediation_id) &&
+                acrrIdentity(record.action) &&
+                record.mode === "SIMULATION" &&
+                record.authorization_established === false
+            );
+    }
+
+    return false;
+}
+
+function acrrSource(snapshot, name) {
+    const source = snapshot.sources?.[name];
+
+    if (!source || typeof source !== "object") {
+        return {status: "invalid", data: null};
+    }
+
+    if (!["available", "unavailable", "invalid"].includes(source.status)) {
+        return {status: "invalid", data: null};
+    }
+
+    if (source.status === "available" &&
+        !acrrValidSourceData(name, source.data)) {
+        return {status: "invalid", data: null};
+    }
+
+    if (source.status !== "available" &&
+        source.data !== null) {
+        return {status: "invalid", data: null};
+    }
+
+    return {
+        status: source.status,
+        data: source.status === "available" ? source.data : null
+    };
+}
+
+function acrrSummary(id, source, field, labels) {
+    const panel = $(id);
+    panel.replaceChildren();
+
+    if (source.status !== "available") {
+        panel.textContent = `Source ${source.status}.`;
+        return;
+    }
+
+    const counts = source.data[field];
+
+    if (!counts || typeof counts !== "object" ||
+        Array.isArray(counts)) {
+        panel.textContent = "Summary unavailable.";
+        return;
+    }
+
+    for (const label of labels) {
+        const value = Object.hasOwn(counts, label)
+            ? acrrCount(counts[label])
+            : "0";
+
+        acrrRow(panel, label, value);
+    }
+}
+
+function acrrTable(id, source, columns) {
+    const panel = $(id);
+    panel.replaceChildren();
+
+    if (source.status !== "available") {
+        panel.textContent = `Source ${source.status}.`;
+        return;
+    }
+
+    const records = source.data.records;
+
+    if (!Array.isArray(records)) {
+        panel.textContent = "Record collection invalid.";
+        return;
+    }
+
+    if (!records.length) {
+        panel.textContent = "No records.";
+        return;
+    }
+
+    const limit = 100;
+
+    const note = document.createElement("p");
+    note.className = "muted";
+    note.textContent =
+        `Showing ${Math.min(records.length, limit)} of ${records.length} records.`;
+
+    const wrap = document.createElement("div");
+    wrap.className = "table-wrap acrr-table";
+
+    const table = document.createElement("table");
+    const head = table.createTHead();
+    const heading = head.insertRow();
+
+    for (const [label] of columns) {
+        const cell = document.createElement("th");
+        cell.scope = "col";
+        cell.textContent = label;
+        heading.append(cell);
+    }
+
+    const body = table.createTBody();
+
+    for (const record of records.slice(0, limit)) {
+        const row = body.insertRow();
+
+        for (const [, field] of columns) {
+            const cell = row.insertCell();
+            cell.textContent = acrrText(record?.[field]);
+        }
+    }
+
+    wrap.append(table);
+    panel.append(note, wrap);
+}
+
+function renderACRR(snapshot) {
+    clearACRR("ACRR data unavailable.");
+
+    if (!snapshot ||
+        snapshot.read_only !== true ||
+        snapshot.classification !== "HISTORICAL_MONITORING" ||
+        snapshot.operational_authorization !== false ||
+        snapshot.evidence_authentication_performed !== false ||
+        snapshot.approval_authentication_performed !== false ||
+        !snapshot.sources) {
+
+        clearACRR("Invalid ACRR monitoring response.");
+        return;
+    }
+
+    const sources = Object.fromEntries(
+        ACRR_SOURCE_NAMES.map(name => [
+            name, acrrSource(snapshot, name)
+        ])
+    );
+
+    const remediations = sources.remediations;
+    const evidence = sources.verification_evidence;
+    const approvals = sources.approvals;
+    const ownership = sources.ownership;
+    const orchestration = sources.orchestration;
+
+    const available = Object.values(sources).filter(
+        source => source.status === "available"
+    ).length;
+
+    $("acrrCollectionStatus").textContent =
+        `${available}/5 sources available | Collected: ${acrrText(snapshot.collected_at)}`;
+
+    const sourcePanel = $("acrrSourceStatus");
+    sourcePanel.replaceChildren();
+
+    for (const name of ACRR_SOURCE_NAMES) {
+        const status = sources[name].status;
+
+        acrrRow(sourcePanel, name, status, status);
+    }
+
+    $("acrrTotal").textContent =
+        acrrCount(remediations.data?.total);
+
+    $("acrrUnresolved").textContent =
+        acrrCount(ownership.data?.unresolved_remediations);
+
+    $("acrrEvidenceTotal").textContent =
+        acrrCount(evidence.data?.total);
+
+    $("acrrApprovalTotal").textContent =
+        acrrCount(approvals.data?.total);
+
+    acrrSummary(
+        "acrrLifecycle",
+        remediations,
+        "state_counts",
+        ACRR_STATES
+    );
+
+    acrrSummary(
+        "acrrEvidenceSummary",
+        evidence,
+        "outcome_counts",
+        ["PASSED", "FAILED", "INCONCLUSIVE"]
+    );
+
+    acrrSummary(
+        "acrrApprovalSummary",
+        approvals,
+        "disposition_counts",
+        ["RECORDED", "NOT_YET_EFFECTIVE",
+         "EXPIRED", "REVOKED", "CONSUMED"]
+    );
+
+    acrrTable(
+        "acrrRemediationRecords",
+        remediations,
+        [
+            ["Remediation", "remediation_id"],
+            ["Component", "component_id"],
+            ["Formation", "formation"],
+            ["State", "state"],
+            ["Sequence", "lifecycle_sequence"]
+        ]
+    );
+
+    acrrTable(
+        "acrrEvidenceRecords",
+        evidence,
+        [
+            ["Evidence ID", "verification_id"],
+            ["Remediation", "remediation_id"],
+            ["Category", "verification_type"],
+            ["Outcome", "result"],
+            ["Expired", "expired_at_collection"]
+        ]
+    );
+
+    acrrTable(
+        "acrrApprovalRecords",
+        approvals,
+        [
+            ["Approval ID", "approval_id"],
+            ["Remediation", "remediation_id"],
+            ["Decision", "decision"],
+            ["Disposition", "disposition"]
+        ]
+    );
+
+    acrrTable(
+        "acrrOwnershipRecords",
+        ownership,
+        [
+            ["Remediation", "remediation_id"],
+            ["Component", "component_id"],
+            ["State", "state"],
+            ["Claim validation", "claim_validation"]
+        ]
+    );
+
+    if (orchestration.status === "available" &&
+        orchestration.data.classification !== "CONTROLLED_LABORATORY") {
+        orchestration.status = "invalid";
+        orchestration.data = null;
+
+        // Recalculate the visible availability summary.
+        const correctedAvailable = Object.values(sources).filter(
+            source => source.status === "available"
+        ).length;
+
+        $("acrrCollectionStatus").textContent =
+            `${correctedAvailable}/5 sources available | Invalid laboratory classification.`;
+
+        sourcePanel.replaceChildren();
+
+        for (const name of ACRR_SOURCE_NAMES) {
+            const status = sources[name].status;
+            acrrRow(sourcePanel, name, status, status);
+        }
+    }
+
+    acrrSummary(
+        "acrrOrchestrationSummary",
+        orchestration,
+        "state_counts",
+        ["PREPARED", "DISPATCHING", "VALIDATED", "UNCERTAIN"]
+    );
+
+    acrrTable(
+        "acrrOrchestrationRecords",
+        orchestration,
+        [
+            ["Request", "request_id"],
+            ["Remediation", "remediation_id"],
+            ["Action", "action"],
+            ["State", "state"],
+            ["Mode", "mode"]
+        ]
+    );
+}
+
+function clearProtectedMonitoring(message) {
+    for (const id of [
+        "availableSources",
+        "componentTotal",
+        "unresolvedRecoveries",
+        "pendingEvents"
+    ]) {
+        $(id).textContent = "—";
+    }
+
+    for (const id of [
+        "sourceStatus",
+        "componentFormations",
+        "formationStatus",
+        "aslfrStatus",
+        "cadrStatus",
+        "eventStatus",
+        "auditStatus"
+    ]) {
+        $(id).replaceChildren();
+        $(id).textContent = message;
+    }
+
+    $("componentWarning").hidden = true;
+    $("componentWarning").textContent = "";
+
+    $("auditRows").replaceChildren();
+
+    const row = $("auditRows").insertRow();
+    const cell = row.insertCell();
+    cell.colSpan = 3;
+    cell.textContent = message;
+
+    $("lastUpdated").textContent = "No authenticated snapshot.";
+    $("systemStatus").className = "badge unavailable";
+    $("systemStatus").textContent = "unavailable";
+
+    clearACRR(message);
+}
+
+let dashboardRefreshInProgress = false;
+
 async function refreshDashboard() {
+    if (dashboardRefreshInProgress) {
+        return;
+    }
+
+    dashboardRefreshInProgress = true;
+    $("connectButton").disabled = true;
+    $("apiKeyInput").disabled = true;
+
+    try {
+        await collectDashboardSnapshot();
+    } finally {
+        dashboardRefreshInProgress = false;
+        $("connectButton").disabled = false;
+        $("apiKeyInput").disabled = false;
+        $("refreshButton").disabled = false;
+        $("refreshButton").textContent = "Refresh Monitoring";
+    }
+}
+
+async function collectDashboardSnapshot() {
+    clearProtectedMonitoring("Awaiting authenticated collection.");
     if (!monitoringApiKey) {
         $("authStatus").textContent =
             "Authentication required. Enter your API key and connect.";
@@ -1707,27 +2584,38 @@ async function refreshDashboard() {
         ["aslfr", renderASLFR],
         ["cadr", renderCADR],
         ["events", renderEvents],
-        ["audit", renderAudit]
+        ["audit", renderAudit],
+        ["acrr", renderACRR]
     ];
 
+    const collectionKey = monitoringApiKey;
+
     const results = await Promise.allSettled(
-        sections.map(([name]) => fetchSection(name))
+        sections.map(([name]) => fetchSection(name, collectionKey))
     );
+
+    if (collectionKey !== monitoringApiKey) {
+        clearProtectedMonitoring("Monitoring credentials changed.");
+        $("authStatus").textContent =
+            "Credentials changed. Reconnect before collecting.";
+        return;
+    }
 
     const unauthorized = results.some(
         result =>
             result.status === "rejected" &&
-            String(result.reason?.message || "").includes("HTTP 401")
+            result.reason?.httpStatus === 401
     );
 
     if (unauthorized) {
+        clearProtectedMonitoring("Authentication failed.");
         monitoringApiKey = "";
         $("apiKeyInput").value = "";
         $("authStatus").textContent =
             "Authentication failed or expired. Enter a valid API key.";
         $("globalError").hidden = false;
         $("globalError").textContent =
-            "Monitoring API rejected the credentials. Dashboard data was not refreshed.";
+            "Monitoring API rejected the credentials. Protected data was cleared.";
 
         $("systemStatus").textContent = "unauthorized";
         $("systemStatus").className = "badge unavailable";
@@ -1740,12 +2628,13 @@ async function refreshDashboard() {
     const authenticationUnavailable = results.some(
         result =>
             result.status === "rejected" &&
-            String(result.reason?.message || "").includes(
-                "Monitoring API authentication is not configured."
-            )
+            result.reason?.authenticationUnavailable === true
     );
 
     if (authenticationUnavailable) {
+        clearProtectedMonitoring("Monitoring authentication unavailable.");
+        monitoringApiKey = "";
+        $("apiKeyInput").value = "";
         $("authStatus").textContent =
             "Monitoring API authentication is not configured on the server.";
         $("globalError").hidden = false;
@@ -1761,17 +2650,11 @@ async function refreshDashboard() {
     }
 
     const authenticationVerified = results.some(
-        result =>
-            result.status === "fulfilled" ||
-            (
-                result.status === "rejected" &&
-                /HTTP \d{3}/.test(
-                    String(result.reason?.message || "")
-                )
-            )
+        result => result.status === "fulfilled"
     );
 
     if (!authenticationVerified) {
+        clearProtectedMonitoring("Authenticated collection unavailable.");
         $("authStatus").textContent =
             "Unable to verify API key. Monitoring server could not be reached.";
         $("globalError").hidden = false;
@@ -1795,9 +2678,20 @@ async function refreshDashboard() {
         const [name, renderer] = sections[index];
 
         if (result.status === "fulfilled") {
-            renderer(result.value);
+            try {
+                renderer(result.value);
+            } catch {
+                if (name === "acrr") {
+                    clearACRR("Invalid ACRR monitoring response.");
+                }
+                failures.push(`${name}: rendering failed`);
+            }
         } else {
-            failures.push(`${name}: ${result.reason.message}`);
+            failures.push(`${name}: endpoint unavailable`);
+
+            if (name === "acrr") {
+                clearACRR("ACRR endpoint unavailable.");
+            }
 
             if (name === "health") {
                 $("systemStatus").textContent = "unavailable";
@@ -1859,6 +2753,10 @@ async function refreshDashboard() {
 }
 
 $("connectButton").addEventListener("click", () => {
+    if (dashboardRefreshInProgress) {
+        return;
+    }
+
     const enteredKey = $("apiKeyInput").value;
 
     if (!enteredKey) {
@@ -1877,7 +2775,7 @@ $("connectButton").addEventListener("click", () => {
 });
 
 $("apiKeyInput").addEventListener("keydown", event => {
-    if (event.key === "Enter") {
+    if (event.key === "Enter" && !dashboardRefreshInProgress) {
         $("connectButton").click();
     }
 });
