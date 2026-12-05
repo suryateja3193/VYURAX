@@ -4,7 +4,7 @@
 
 VYURAX is a research and development cybersecurity prototype designed around coordinated defensive formations, autonomous same-layer recovery, adaptive defensive rotation, durable security-event processing, and a future direction for constrained AI-assisted security analysis and orchestration.
 
-**Release:** Prototype v0.1
+**Release:** Prototype v0.2 (0.2.0)
 
 **Classification:** Research and controlled laboratory prototype
 
@@ -55,6 +55,20 @@ ASLFR manages component health, same-layer replacement, recovery ownership, dura
 
 Recovery operations use explicit states and safeguards to prevent conflicting ownership.
 
+### Autonomous Component Remediation and Reintegration (ACRR)
+
+ACRR extends ASLFR with durable remediation ownership, component and
+strategy generation tracking, transactional lifecycle records,
+authenticated verification evidence and independent approval contracts.
+
+The controlled laboratory foundation includes simulated quarantine,
+forensic evidence preservation, remediation, independent assessment,
+reintegration validation and durable orchestration.
+
+Laboratory artifacts do not authorize operational trust restoration.
+The default runtime provides read-only ACRR monitoring, not autonomous
+execution of host remediation or reintegration.
+
 ### Continuous Adaptive Defensive Rotation (CADR)
 
 CADR coordinates controlled defensive rotation using health checks, policy validation, and operational safeguards.
@@ -96,6 +110,10 @@ Monitoring capabilities include:
 - CADR rotation information.
 - Event delivery information.
 - Firewall action audit information.
+- ACRR remediation lifecycle history.
+- Historical verification and approval metadata.
+- Durable remediation ownership information.
+- Explicitly configured laboratory orchestration metadata.
 
 Monitoring endpoints require API-key authentication.
 
@@ -115,6 +133,11 @@ The prototype currently includes:
 - Primary and secondary formation simulation.
 - 32 simulated security components.
 - ASLFR recovery and fencing.
+- Shared ASLFR and ACRR operation ownership.
+- Generation-bound ACRR lifecycle persistence.
+- Ed25519 verification and approval authentication.
+- Controlled laboratory remediation and reintegration.
+- Durable laboratory orchestration and ACRR monitoring.
 - CADR rotation safeguards.
 - Durable SQLite event infrastructure.
 - Authenticated event exchange.
@@ -138,8 +161,12 @@ See [Implementation Status](docs/IMPLEMENTATION_STATUS.md) for the detailed capa
 | SQLite | Durable prototype persistence |
 | pytest | Automated testing |
 | Suricata | Layer 1 passive IDS telemetry |
+| cryptography | Ed25519 authentication |
+| httpx2 | HTTP testing through Starlette TestClient |
 
-Dependencies are pinned in `requirements.txt`.
+Direct dependencies are pinned in `requirements.txt`.
+The recorded Kali Linux and Python 3.14 dependency closure is
+preserved in `constraints-kali-py314.txt`.
 
 ## 6. Development Environment Setup
 
@@ -160,7 +187,7 @@ source venv/bin/activate
 Install dependencies:
 
 ```bash
-python -m pip install -r requirements.txt
+python -m pip install -r requirements.txt -c constraints-kali-py314.txt
 ```
 
 The virtual environment should display `(venv)` in the terminal prompt when active.
@@ -194,7 +221,13 @@ Stop the server with `Ctrl+C`.
 Run all tests:
 
 ```bash
-env -u VYURAX_MONITORING_API_KEY python -m pytest -q
+mkdir -p "$HOME/VYURAX-pytest-tmp"
+test_base=$(mktemp -d "$HOME/VYURAX-pytest-tmp/regression-XXXXXXXX")
+env -u VYURAX_MONITORING_API_KEY \
+    -u VYURAX_EVENT_STORE_PATH \
+    -u VYURAX_EVENT_SHARED_SECRET \
+    -u PYTEST_ADDOPTS \
+    python -m pytest -q --basetemp="$test_base/pytest"
 ```
 
 Run Python compilation checks:
@@ -209,9 +242,14 @@ Run source-control whitespace validation:
 git diff --check HEAD
 ```
 
-The recorded regression result after runtime bootstrap integration is
-**571 passed in 3.24 seconds**. Run the suite again to establish the
-result for your current checkout.
+The accepted Phase 3 implementation baseline contains
+**7,738 passing regression cases** across 84 permanent test modules.
+
+The original v0.1 release recorded 571 passing tests.
+These are recorded results and must be re-established after changes.
+
+See [ACRR Validation](docs/ACRR_VALIDATION.md) for the integration,
+security, reliability and performance evidence.
 
 See [Testing and Validation](docs/TESTING.md).
 
@@ -225,11 +263,12 @@ See [Testing and Validation](docs/TESTING.md).
 | [Deployment](docs/DEPLOYMENT.md) | Environment setup and application startup |
 | [Testing](docs/TESTING.md) | Test strategy and validation |
 | [Operations](docs/OPERATIONS.md) | Monitoring and operational guidance |
+| [ACRR Validation](docs/ACRR_VALIDATION.md) | Phase 3 validation evidence |
 | [Changelog](CHANGELOG.md) | Release history |
 
 ## 10. Security and Operational Limitations
 
-VYURAX Prototype v0.1 is not production-ready.
+VYURAX Prototype v0.2 is not production-ready.
 
 Important limitations include:
 
@@ -245,7 +284,12 @@ Important limitations include:
 - No distributed monitoring consistency guarantee.
 - No production backup and recovery automation.
 - No independent penetration-test certification.
-- No complete browser-based JavaScript runtime validation.
+- Controlled browser validation exists; comprehensive cross-browser
+  and production browser assurance remain incomplete.
+- No operational ACRR trust-restoration transaction.
+- No automatic host-remediation execution.
+- No comprehensive privileged-host tampering or power-loss assurance.
+- Maximum remediation record-volume scalability remains unmeasured.
 - The integrated runtime currently initializes CADR with an empty policy-rule collection. A complete operational adaptive security policy set remains future work.
 
 The prototype must be evaluated in a controlled and isolated environment.
@@ -271,4 +315,4 @@ The initial implementation focuses on Layer 1 while maintaining the architecture
 
 **VYURAX — Adaptive, Self-Recovering Cybersecurity Defense Architecture**
 
-Prototype v0.1 | Research and Development
+Prototype v0.2 | Research and Development

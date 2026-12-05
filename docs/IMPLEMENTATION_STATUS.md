@@ -5,7 +5,7 @@
 | Field | Value |
 |---|---|
 | Project | VYURAX |
-| Prototype version | 0.1 |
+| Prototype version | 0.2 (0.2.0) |
 | Release stage | Research prototype |
 | Architecture | Eight-layer, two-formation defensive model |
 | Primary implementation language | Python |
@@ -36,8 +36,16 @@ as future work.
 | Suricata adapter | Implemented | Passive EVE telemetry ingestion and checkpointing |
 | Firewall policy engine | Implemented as dry-run | Policy proposal, approval workflow, and audit records |
 | Monitoring service | Implemented | Health and subsystem monitoring |
-| Monitoring API | Implemented | Eight authenticated, read-only endpoints |
+| Monitoring API | Implemented | Nine authenticated, read-only endpoints |
 | Monitoring dashboard | Implemented | Browser-based monitoring interface |
+| ACRR lifecycle and persistence | Implemented | Generation-bound remediation history |
+| Shared operation ownership | Implemented | ASLFR and ACRR conflict prevention |
+| Verification and approval authority | Implemented | Cryptographic authentication |
+| Quarantine and remediation | Laboratory only | Simulated execution |
+| Independent assessment | Laboratory only | Authenticated synthetic observations |
+| Reintegration | Laboratory only | No operational trust restoration |
+| Durable orchestration | Laboratory only | Journaled validation and recovery |
+| ACRR monitoring | Implemented | Read-only historical metadata |
 
 ## 3. Component Deployment Simulation
 
@@ -82,8 +90,9 @@ The monitoring API provides:
 | `GET /api/v1/monitoring/cadr` | Defensive strategies and rotation history |
 | `GET /api/v1/monitoring/events` | Event-delivery statistics |
 | `GET /api/v1/monitoring/audit` | Firewall action audit history |
+| `GET /api/v1/monitoring/acrr` | Historical ACRR monitoring metadata |
 
-All eight endpoints require API-key authentication.
+All nine endpoints require API-key authentication.
 
 The dashboard is read-only and refreshes data every 15 seconds. The integrated runtime factory constructs and injects the shared MonitoringService and configures API-key authentication during application startup.
 
@@ -111,27 +120,17 @@ a complete production security assurance or independent security audit.
 
 ## 7. Automated Test Status
 
-The regression run after runtime bootstrap integration completed with:
+The accepted implementation baseline contains 7,738 passing
+regression cases across 84 permanent test modules.
 
-**571 tests passed in 3.24 seconds.**
+The selected security regression contains 7,131 passing cases.
 
-Recorded environment:
+The original v0.1 release recorded 571 passing cases.
 
-- Python 3.14.7
-- FastAPI 0.165.0
-- Uvicorn 0.54.0
-- pytest 9.2.0
+Both continuous laboratory lifecycle scenarios passed while
+retaining fencing, ownership and the durable VERIFYING state.
 
-The result records the regression run after runtime bootstrap
-integration during Step 23. It must not be interpreted as a
-guarantee that future changes pass the same suite.
-
-The test suite includes unit, integration, end-to-end, persistence,
-concurrency, recovery, monitoring, and security-boundary tests.
-
-The EventStore benchmark is a separate characterization tool. It measures
-SQLite write throughput and latency under threaded workloads. It does not
-represent a production capacity guarantee or a cross-process benchmark.
+See [ACRR Validation](ACRR_VALIDATION.md).
 
 ## 8. Not Yet Implemented or Not Production-Validated
 
@@ -142,7 +141,7 @@ The following remain future work or require additional validation:
 - Automated production deployment and orchestration.
 - Production secret-management and secret-rotation infrastructure.
 - Production TLS termination and certificate lifecycle.
-- Browser JavaScript runtime and cross-browser validation.
+- Comprehensive cross-browser validation beyond the recorded controlled browser checks.
 - Comprehensive multi-process and distributed concurrency testing.
 - Production-scale performance and resource-use benchmarking.
 - Complete AI-based detection and decision support.
@@ -152,8 +151,23 @@ The following remain future work or require additional validation:
 
 ## 9. Release Classification
 
-VYURAX Prototype v0.1 is intended for controlled development, testing,
+VYURAX Prototype v0.2 is intended for controlled development, testing,
 demonstration, and research.
 
 It is not certified or validated for direct deployment as an organization's
 production cybersecurity defense system.
+
+## 10. ACRR Implementation Boundaries
+
+Operational host quarantine, remediation and trust restoration
+are not implemented.
+
+The default runtime provides historical monitoring but does not
+automatically execute ACRR laboratory orchestration.
+
+Layer 1 contains passive Suricata integration and dry-run firewall
+policy evaluation. Layers 2-8 remain simulated architectural
+components without their corresponding real security integrations.
+
+Production AI-assisted security analysis, physical redundancy and
+production operational validation remain future work.

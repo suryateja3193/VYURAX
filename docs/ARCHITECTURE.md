@@ -177,6 +177,8 @@ The API exposes read-only endpoints for:
 - CADR.
 - Events.
 - Firewall audit history.
+- ACRR historical remediation, verification, approval and ownership data.
+- Explicitly configured laboratory orchestration metadata.
 
 All monitoring endpoints require the `X-API-Key` header when
 authentication is configured.
@@ -205,6 +207,7 @@ During application startup, the factory:
 - Validates the persisted component topology.
 - Constructs the primary and secondary event managers.
 - Initializes EventExchange, ASLFR, CADR, and IntegrationEngine.
+- Constructs the read-only ACRR monitoring reader when available.
 - Constructs and injects the MonitoringService.
 - Configures monitoring API-key authentication.
 
@@ -246,3 +249,68 @@ It does not establish:
 
 Deployment, integration, and recovery behavior must be validated in
 an isolated test environment before any operational use.
+
+## 13. Autonomous Component Remediation and Reintegration
+
+ASLFR restores modeled defensive availability through validated
+same-layer and same-formation standby replacement.
+
+ACRR separately manages the previously affected component through
+durable ownership and generation-bound remediation records.
+
+The modeled lifecycle supports the following progression:
+
+```text
+PREPARED
+  -> QUARANTINED
+  -> EVIDENCE_PRESERVED
+  -> REMEDIATING
+  -> VERIFYING
+  -> AWAITING_APPROVAL
+  -> REINTEGRATING
+  -> COMPLETED
+```
+
+FAILED and REQUIRES_RECONCILIATION represent additional failure and
+reconciliation paths. AWAITING_APPROVAL may return to VERIFYING.
+
+This lifecycle is not an automatically executing production workflow.
+Private persistence methods require independently established
+operational authorization.
+
+Shared operation ownership prevents conflicting ASLFR and ACRR claims.
+Verification evidence binds remediation identity, component generations,
+strategy generation and policy. Verification and approval authentication
+use distinct authority contracts.
+
+The continuous laboratory regression reaches VERIFYING and validates
+laboratory reintegration while retaining fencing and durable ownership.
+
+## 14. Durable Laboratory Orchestration
+
+The orchestration journal records PREPARED, DISPATCHING, VALIDATED
+and UNCERTAIN execution states.
+
+Interrupted operations are not automatically replayed.
+Startup recovery requires externally established exclusive ownership.
+
+The default monitoring runtime does not execute the laboratory
+orchestration coordinator.
+
+## 15. ACRR Monitoring Architecture
+
+The authenticated read-only endpoint is:
+
+`GET /api/v1/monitoring/acrr`
+
+The five ACRR sources report remediations, verification evidence,
+approvals, ownership and laboratory orchestration.
+
+The reader collects historical data through a read-only SQLite
+transaction and validates each source independently.
+
+Laboratory orchestration monitoring is disabled by default.
+Historical metadata does not establish current authentication,
+authorization or component trust.
+
+See [ACRR Validation](ACRR_VALIDATION.md).

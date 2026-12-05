@@ -2,6 +2,52 @@
 
 All notable changes to VYURAX are documented here.
 
+## [0.2.0] - 2026-12-06
+
+### Added
+
+- Durable ACRR lifecycle models, persistence and schema migration.
+- Component and strategy generation tracking and trust invalidation.
+- Shared ASLFR and ACRR durable operation ownership.
+- Authenticated verification evidence and independent approval.
+- Ed25519 verification and approval authentication.
+- Laboratory quarantine, evidence preservation and simulated remediation.
+- Independent laboratory assessment and reintegration validation.
+- Durable laboratory orchestration and atomic recovery coordination.
+- Read-only ACRR monitoring API and dashboard integration.
+- Continuous laboratory lifecycle tests for both formations.
+- Explicit httpx2 dependency and recorded environment constraints.
+- Consolidated ACRR security and performance validation documentation.
+
+### Security and Safety
+
+- Laboratory artifacts do not authorize operational trust restoration.
+- Unresolved ownership and fencing remain enforced.
+- Interrupted orchestration is not automatically redispatched.
+- Historical monitoring does not establish authentication or authorization.
+- Duplicate received monitoring API-key values are rejected.
+- Matched monitoring routes apply no-store response controls.
+
+### Recorded Validation
+
+- Complete installed regression: 7,738 passed.
+- Complete isolated regression: 7,738 passed.
+- Selected security regression: 7,131 passed.
+- Continuous laboratory lifecycle scenarios: 2/2 passed.
+- Measured lifecycle executions: 60/60 passed.
+- Measured monitoring snapshots: 7,800/7,800 validated.
+- JSON serialization measurements: 400/400 validated.
+- Monitoring capacity regression: 10/10 passed.
+
+### Known Limitations
+
+- Operational ACRR execution and trust restoration remain unimplemented.
+- Layers 2-8 remain architectural definitions and simulated components.
+- Concurrent monitoring throughput degrades in the measured workload.
+- Maximum record-volume and production HTTP scalability are unmeasured.
+- Exclusive startup recovery ownership is an external prerequisite.
+- No independent production security or readiness certification.
+
 ## [0.1.0] - 2026-11-30
 
 Initial documented prototype release.

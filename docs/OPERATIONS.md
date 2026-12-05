@@ -3,7 +3,7 @@
 ## 1. Purpose
 
 This document describes operational considerations for running,
-observing, and validating VYURAX Prototype v0.1.
+observing, and validating VYURAX Prototype v0.2.
 
 VYURAX is a research and development prototype. These procedures
 are intended for controlled local testing, not production operations.
@@ -96,6 +96,7 @@ The monitoring router provides these read-only endpoints:
 | `/api/v1/monitoring/cadr` | Rotation information |
 | `/api/v1/monitoring/events` | Event delivery information |
 | `/api/v1/monitoring/audit` | Firewall action audit information |
+| `/api/v1/monitoring/acrr` | Historical ACRR monitoring metadata |
 
 All endpoints require API-key authentication.
 
@@ -257,5 +258,48 @@ The current prototype does not provide:
 - Browser-based JavaScript runtime certification.
 - Production incident-response automation.
 
-VYURAX Prototype v0.1 remains a controlled research and development
+VYURAX Prototype v0.2 remains a controlled research and development
 prototype.
+
+## 16. ACRR Historical Monitoring
+
+The ACRR dashboard reports historical remediation state,
+verification metadata, approval metadata and unresolved ownership.
+
+A historical PASSED verification result does not establish
+present component trust.
+
+Historical approval records do not authorize new operations.
+
+Interpret available, unavailable and invalid sources explicitly.
+Missing information must not be interpreted as a healthy zero.
+
+Laboratory orchestration monitoring is disabled by default.
+
+## 17. Laboratory Recovery and Reconciliation
+
+Use separate laboratory databases for controlled experiments.
+
+Do not manually release claims, remove fencing or force
+remediation records to COMPLETED.
+
+Interrupted laboratory orchestration may require UNCERTAIN
+classification and controlled review.
+
+Establish exclusive startup recovery ownership externally.
+Do not automatically redispatch interrupted execution.
+
+The default runtime does not execute these operations.
+
+## 18. Monitoring Performance Guidance
+
+The recorded four-CPU environment achieved its highest populated
+monitoring throughput with one reader thread.
+
+Prefer a single snapshot collector under comparable laboratory
+conditions. Additional simultaneous collectors reduced throughput
+and increased latency in the measured workload.
+
+This is not a production capacity guarantee.
+
+See [ACRR Validation](ACRR_VALIDATION.md).

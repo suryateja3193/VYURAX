@@ -4,7 +4,7 @@
 
 This document describes the testing strategy, validation procedures,
 performance measurements, and known testing limitations for
-VYURAX Prototype v0.1.
+VYURAX Prototype v0.2.
 
 The test suite validates the implemented prototype behavior. Passing
 tests do not establish production readiness or guarantee security
@@ -27,7 +27,9 @@ Python virtual environment.
 
 ## 3. Test Coverage Areas
 
-The repository contains 22 test modules covering:
+The original v0.1 release contained 22 test modules.
+The accepted Phase 3 baseline contains 84 permanent test modules,
+including tests covering:
 
 - ASLFR failover, fencing, recovery, and ownership.
 - CADR rotation safeguards and coordination.
@@ -49,20 +51,28 @@ The repository contains 22 test modules covering:
 
 ## 4. Running the Complete Test Suite
 
-Run from the repository root:
+Run from the repository root using a dedicated disk-backed
+temporary directory with runtime configuration excluded:
 
 ```bash
-python -m pytest -q
+mkdir -p "$HOME/VYURAX-pytest-tmp"
+test_base=$(mktemp -d "$HOME/VYURAX-pytest-tmp/regression-XXXXXXXX")
+env -u VYURAX_MONITORING_API_KEY \
+    -u VYURAX_EVENT_STORE_PATH \
+    -u VYURAX_EVENT_SHARED_SECRET \
+    -u PYTEST_ADDOPTS \
+    python -m pytest -q --basetemp="$test_base/pytest"
 ```
 
-The recorded regression result after runtime bootstrap integration
-was:
+The accepted installed regression recorded:
 
-`571 passed in 3.24 seconds`
+`7738 passed in 146.40s`
 
-This is the recorded result for the complete test suite at the time
-of documentation review. Run the command again after code changes
-to establish the current result.
+The isolated candidate recorded 7,738 passed in 140.20 seconds.
+
+The original v0.1 release recorded 571 passing tests.
+
+These are recorded results, not guarantees for future changes.
 
 ## 5. Python Compilation Validation
 
@@ -162,16 +172,18 @@ The monitoring API uses the `X-API-Key` header.
 The dashboard retains the entered key in JavaScript memory and does
 not use browser local storage, session storage, or cookies.
 
-## 10. Dashboard Testing Limitation
+## 10. Dashboard Testing Scope and Limitations
 
-The development environment did not have Node.js or the previously
-checked JavaScript runtime packages available.
+The original release primarily used structural checks.
 
-HTML and JavaScript structural checks were performed, but a complete
-browser-based JavaScript runtime test was not established.
+Subsequent controlled browser validation included 74 security
+assertions, responsive layout checks and seven malformed-response
+rejection checks.
 
-Browser compatibility and interactive behavior require additional
-validation.
+This evidence is separate from the permanent pytest inventory.
+
+Comprehensive cross-browser and production-browser assurance
+remain future work.
 
 ## 11. Regression Acceptance Criteria
 
@@ -191,10 +203,29 @@ Before a prototype release:
 
 ## 12. Testing Classification
 
-VYURAX Prototype v0.1 has automated unit, integration, end-to-end,
+VYURAX Prototype v0.2 has automated unit, integration, end-to-end,
 recovery, security-boundary, and performance benchmark coverage.
 
 Testing remains limited to the implemented prototype and recorded
 development environment. Independent penetration testing,
 production-scale load testing, and distributed deployment validation
 remain future work.
+
+## 13. ACRR Regression and Performance Evaluation
+
+The ACRR regression covers ownership, lifecycle persistence,
+generation tracking, authenticated evidence, approval, quarantine,
+forensic evidence, simulated remediation, independent assessment,
+reintegration, durable orchestration and historical monitoring.
+
+Both continuous laboratory scenarios begin with actual ASLFR
+engine failover and preserve one recovery and remediation identity.
+
+Laboratory reintegration does not authorize operational
+trust restoration.
+
+The selected security regression recorded 7,131 passing cases.
+Repeated performance measurements recorded 60/60 successful
+lifecycle executions and 7,800/7,800 validated monitoring snapshots.
+
+See [ACRR Validation](ACRR_VALIDATION.md).

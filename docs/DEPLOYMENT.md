@@ -2,7 +2,7 @@
 
 ## 1. Deployment Classification
 
-VYURAX Prototype v0.1 is intended for local development, controlled
+VYURAX Prototype v0.2 is intended for local development, controlled
 testing, and research demonstrations. This guide does not establish
 production deployment readiness.
 
@@ -27,6 +27,8 @@ Recorded development versions:
 | FastAPI | 0.165.0 |
 | Uvicorn | 0.54.0 |
 | pytest | 9.2.0 |
+| cryptography | 51.0.1 |
+| httpx2 | 2.16.2 |
 
 Suricata is optional and is needed only for Layer 1 EVE telemetry
 integration testing.
@@ -56,13 +58,14 @@ environment is available.
 Install the pinned dependencies:
 
 ```bash
-python -m pip install -r requirements.txt
+python -m pip install -r requirements.txt -c constraints-kali-py314.txt
 ```
 Verify the installed versions:
 
 ```bash
 python --version
-python -m pip show fastapi uvicorn pytest
+python -m pip show fastapi uvicorn pytest cryptography httpx2
+python -m pip check
 ```
 
 ## 6. Runtime Configuration
@@ -163,7 +166,13 @@ Run the complete test suite without inheriting a locally configured
 monitoring API key:
 
 ```bash
-env -u VYURAX_MONITORING_API_KEY python -m pytest -q
+mkdir -p "$HOME/VYURAX-pytest-tmp"
+test_base=$(mktemp -d "$HOME/VYURAX-pytest-tmp/regression-XXXXXXXX")
+env -u VYURAX_MONITORING_API_KEY \
+    -u VYURAX_EVENT_STORE_PATH \
+    -u VYURAX_EVENT_SHARED_SECRET \
+    -u PYTEST_ADDOPTS \
+    python -m pytest -q --basetemp="$test_base/pytest"
 ```
 
 Run Python compilation checks:
@@ -192,7 +201,7 @@ security review.
 
 ## 11. Production Readiness Limitations
 
-VYURAX Prototype v0.1 must not be deployed in production.
+VYURAX Prototype v0.2 must not be deployed in production.
 
 The following work remains necessary before any production-readiness
 assessment:
@@ -205,5 +214,34 @@ assessment:
 - Independent security assessment and operational review.
 - Validation of actual host-level enforcement integrations.
 
-VYURAX Prototype v0.1 is a controlled research and development
+VYURAX Prototype v0.2 is a controlled research and development
 prototype, not a production-ready security platform.
+
+## 12. Recorded Release Dependency Environment
+
+The recorded Starlette TestClient uses httpx2.
+
+The constraints file captures the 25-package dependency closure
+for Kali Linux x86_64 and Python 3.14.
+
+Use a separate virtual environment for reproducibility validation.
+The constraints file is environment-specific, not a universal
+lockfile or cryptographically hashed supply-chain manifest.
+
+## 13. ACRR Laboratory Isolation
+
+Never use the original runtime database for laboratory
+remediation or orchestration experiments.
+
+Use an explicitly configured dedicated laboratory directory
+and database.
+
+The laboratory implementation validates canonical paths and
+database identity, rejects protected repository locations and
+the runtime database filename, and applies link restrictions.
+
+Some protected-path rules are environment-specific.
+Review the isolation rules before relocating the project.
+
+Laboratory orchestration monitoring is disabled by default.
+Exclusive startup recovery ownership is externally established.

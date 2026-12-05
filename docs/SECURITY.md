@@ -2,7 +2,7 @@
 
 ## 1. Security Scope
 
-VYURAX Prototype v0.1 is a research implementation of selected
+VYURAX Prototype v0.2 is a research implementation of selected
 cybersecurity architecture and orchestration mechanisms.
 
 This document describes implemented controls and their limitations.
@@ -239,5 +239,65 @@ The prototype does not provide:
 - A complete security-control implementation for every layer.
 - Independent penetration-test or certification evidence.
 
-VYURAX Prototype v0.1 must not be represented as production-ready
+VYURAX Prototype v0.2 must not be represented as production-ready
 or as a replacement for independently validated security controls.
+
+## 14. ACRR Ownership and Generation Security
+
+ASLFR and ACRR share durable operation ownership safeguards.
+
+Remediation records and verification evidence bind component identity,
+active replacement identity, component generations, strategy
+generation and policy.
+
+Unresolved operations retain ownership according to lifecycle contracts.
+Private persistence methods are not independent authorization boundaries.
+
+## 15. Verification and Approval Authentication
+
+Verification and approval authorities use separate Ed25519
+authentication contracts.
+
+Applicable controls include credential ownership, validity periods,
+revocation, principal independence, generation binding,
+verification-run binding and replay restrictions.
+
+Laboratory assessment and approval artifacts cannot authorize
+operational verification or actual component trust restoration.
+
+## 16. Laboratory Recovery Boundaries
+
+Interrupted reservations and executions may require UNCERTAIN
+classification. Startup recovery does not automatically redispatch them.
+
+Exclusive startup recovery ownership is an external prerequisite.
+The implementation does not independently enforce a distributed lock.
+
+Comprehensive resistance to privileged database editing, backup rollback,
+host compromise and actual power loss has not been established.
+
+## 17. ACRR Monitoring Security
+
+ACRR monitoring uses read-only SQLite transactions, query-only mode,
+trusted-schema restrictions and database identity checks.
+
+Historical evidence and approval projections do not establish
+current authentication or operational authorization.
+
+Monitoring rejects duplicate received X-API-Key values and uses
+constant-time comparison.
+
+Matched monitoring routes apply Cache-Control: no-store,
+Pragma: no-cache and Expires: 0 to successful responses and handled
+HTTP exceptions.
+
+These headers are not guaranteed for unmatched routes, validation
+failures, unhandled exceptions or external reverse proxies.
+
+The dashboard validates ACRR response structures and clears protected
+monitoring data when authentication fails.
+
+Laboratory orchestration monitoring is disabled by default.
+
+Controlled browser validation is not comprehensive browser
+security certification.
