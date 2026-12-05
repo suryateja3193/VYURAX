@@ -1136,7 +1136,43 @@ class EventStore:
         ):
             raise PermissionError("Active partner has unresolved ownership.")
 
-    def create_remediation_record(self, record, context, *, actor_id):
+    def create_remediation_record(
+        self, record, context, *, actor_id
+    ):
+        """Atomically prepare remediation using an owned transaction."""
+
+        with self._lock:
+
+            connection = self._connect()
+
+            try:
+
+                connection.execute("BEGIN IMMEDIATE")
+
+                result = self._create_remediation_record_in_transaction(
+                    connection,
+                    record,
+                    context,
+                    actor_id=actor_id,
+                )
+
+                connection.commit()
+
+                return result
+
+            except BaseException:
+
+                connection.rollback()
+
+                raise
+
+            finally:
+
+                connection.close()
+
+    def _create_remediation_record_in_transaction(
+        self, connection, record, context, *, actor_id
+    ):
         """Atomically create a PREPARED remediation and exclusive claim.
 
         This is a persistence contract, not remediation execution,
@@ -1206,73 +1242,88 @@ class EventStore:
             "created_at": fields["created_at"],
         }
 
-        with self._lock:
-            connection = self._connect()
+        if not connection.in_transaction:
+            raise RuntimeError(
+                "Active remediation preparation transaction required."
+            )
 
-            try:
-                connection.execute("BEGIN IMMEDIATE")
+        if connection.execute(
+            "PRAGMA foreign_keys"
+        ).fetchone()[0] != 1:
+            raise RuntimeError(
+                "Foreign keys required for remediation preparation."
+            )
 
-                self._validate_acrr_preparation_baseline(
-                    connection, record, context
-                )
+        main = [
+            row for row in connection.execute(
+                "PRAGMA database_list"
+            )
+            if row[1] == "main"
+        ]
 
-                if restricted_operation_components(
-                    connection, (record.component_id,)
-                ):
-                    raise PermissionError("Remediation target already owned.")
+        if (
+            len(main) != 1
+            or not main[0][2]
+            or Path(main[0][2]).resolve()
+            != Path(self.database_path).resolve()
+        ):
+            raise PermissionError(
+                "Remediation preparation database binding mismatch."
+            )
 
-                for table, values in (
-                    ("remediation_journal", fields),
-                    ("remediation_state_history", history),
-                ):
-                    columns = ", ".join(values)
-                    placeholders = ", ".join("?" for _ in values)
+        self._validate_acrr_preparation_baseline(
+            connection, record, context
+        )
 
-                    cursor = connection.execute(
-                        f"INSERT INTO {table} ({columns}) "
-                        f"VALUES ({placeholders})",
-                        tuple(values.values()),
-                    )
+        if restricted_operation_components(
+            connection, (record.component_id,)
+        ):
+            raise PermissionError("Remediation target already owned.")
 
-                    if cursor.rowcount != 1:
-                        raise RuntimeError("Remediation preparation write failed.")
+        for table, values in (
+            ("remediation_journal", fields),
+            ("remediation_state_history", history),
+        ):
+            columns = ", ".join(values)
+            placeholders = ", ".join("?" for _ in values)
 
-                acquire_operation_claims(
-                    connection, "ACRR", record.remediation_id
-                )
+            cursor = connection.execute(
+                f"INSERT INTO {table} ({columns}) "
+                f"VALUES ({placeholders})",
+                tuple(values.values()),
+            )
 
-                require_operation_claims(
-                    connection, "ACRR", record.remediation_id
-                )
+            if cursor.rowcount != 1:
+                raise RuntimeError("Remediation preparation write failed.")
 
-                for table, expected in (
-                    ("remediation_journal", fields),
-                    ("remediation_state_history", history),
-                ):
-                    rows = connection.execute(
-                        f"SELECT * FROM {table} WHERE remediation_id = ?",
-                        (record.remediation_id,),
-                    ).fetchall()
+        acquire_operation_claims(
+            connection, "ACRR", record.remediation_id
+        )
 
-                    if len(rows) != 1 or any(
-                        rows[0][key] != value
-                        for key, value in expected.items()
-                    ):
-                        raise RuntimeError("Remediation preparation readback failed.")
+        require_operation_claims(
+            connection, "ACRR", record.remediation_id
+        )
 
-                self._validate_acrr_preparation_baseline(
-                    connection, record, context
-                )
+        for table, expected in (
+            ("remediation_journal", fields),
+            ("remediation_state_history", history),
+        ):
+            rows = connection.execute(
+                f"SELECT * FROM {table} WHERE remediation_id = ?",
+                (record.remediation_id,),
+            ).fetchall()
 
-                connection.commit()
-                return True
+            if len(rows) != 1 or any(
+                rows[0][key] != value
+                for key, value in expected.items()
+            ):
+                raise RuntimeError("Remediation preparation readback failed.")
 
-            except BaseException:
-                connection.rollback()
-                raise
+        self._validate_acrr_preparation_baseline(
+            connection, record, context
+        )
 
-            finally:
-                connection.close()
+        return True
 
     @staticmethod
     def _read_validated_remediation(connection, remediation_id):
