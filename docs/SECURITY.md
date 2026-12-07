@@ -1,3 +1,99 @@
+# Prototype v0.3 - Current release record
+
+**Target release:** Prototype v0.3 (0.3.0)
+
+**Release status:** Release regression accepted; final engineering acceptance and Git synchronization remain pending.
+
+**Classification:** Research and controlled laboratory prototype.
+Not a production-ready operational cybersecurity platform.
+
+**Engineering baseline:** Phase 4, through Step 15E, December 2026.
+
+The current release section below supersedes conflicting earlier
+release-status statements in the preserved historical reference.
+Historical test results and previous release identifiers remain
+valid only for their originally recorded development stages.
+
+## Current release security boundaries
+
+### Monitoring authentication
+
+The monitoring API requires a configured X-API-Key credential.
+The controlled runtime validation verified valid-key access
+and rejection of missing or incorrect keys across ten endpoints.
+
+Protected monitoring responses use no-store cache restrictions.
+The dashboard holds its monitoring credential in memory rather
+than localStorage or sessionStorage in the tested workflow.
+
+The tested reload did not preserve authentication. The tested
+incorrect-key transition cleared the Layer 1 observation display.
+
+These controls do not replace TLS, production identity
+management, network isolation or independent security assessment.
+
+### Evidence trust and execution restrictions
+
+Evidence consistency is not authenticated operational health.
+Synthetic and supplied observations must not be represented as
+independently authenticated live evidence.
+
+Logical recovery, rotation and remediation tests do not
+authorize operational execution. Default monitoring is read-only.
+The tested Layer 1 monitoring endpoint rejects POST, PUT,
+PATCH and DELETE methods.
+
+No operational sensor execution, firewall mutation, automatic
+recovery, automatic rotation, automatic remediation, trust
+restoration or reintegration is authorized by the release evidence.
+
+### Credential handling
+
+Keep real credentials outside the repository.
+Do not include monitoring API keys, signing secrets, personal
+access tokens or private keys in source, documentation,
+screenshots or shared terminal output.
+
+Repository ignore rules cover common environment variants,
+credential directories, runtime databases and private-key
+extensions. These rules are preventive repository hygiene,
+not a guarantee that secrets cannot be committed.
+
+A visible .env.example must contain sanitized placeholders only.
+
+### Laboratory boundary
+
+Historical laboratory evidence is retained, but current
+laboratory isolation has not been revalidated after restart.
+No current isolation assurance should be inferred.
+
+### Current implementation boundaries
+
+- Eight logical defensive layers are represented in two opposing
+  defensive formations with 32 logical active/standby components.
+- Layer 1 provides controlled engineering contracts for health,
+  evidence collection, sensor and firewall lifecycle validation,
+  threat processing, recovery, rotation, remediation and monitoring.
+- These contracts do not constitute authorization to execute
+  physical or operational security actions.
+- The default runtime observation provider is not configured.
+- Domain-specific assessment adapters and automatic observation
+  collection are not implemented in the default runtime.
+- Operational evidence authentication is not established.
+- Current laboratory isolation has not been revalidated.
+- Live autonomous recovery, durable operational CADR execution,
+  automatic remediation and reintegration are not established as
+  operational capabilities.
+- Layers 2 through 8 remain logical architecture rather than
+  completed operational security implementations.
+- Production readiness and production performance are not established.
+
+---
+
+## Preserved earlier-release reference
+
+The following original content is retained for historical and technical reference. Earlier release identifiers, test counts and implementation-status statements describe their original baseline. Use the current release section above for current status and authorization boundaries.
+
 # VYURAX Security Model
 
 ## 1. Security Scope

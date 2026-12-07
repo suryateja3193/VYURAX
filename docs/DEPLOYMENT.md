@@ -1,3 +1,100 @@
+# Prototype v0.3 - Current release record
+
+**Target release:** Prototype v0.3 (0.3.0)
+
+**Release status:** Release regression accepted; final engineering acceptance and Git synchronization remain pending.
+
+**Classification:** Research and controlled laboratory prototype.
+Not a production-ready operational cybersecurity platform.
+
+**Engineering baseline:** Phase 4, through Step 15E, December 2026.
+
+The current release section below supersedes conflicting earlier
+release-status statements in the preserved historical reference.
+Historical test results and previous release identifiers remain
+valid only for their originally recorded development stages.
+
+## Current controlled deployment guidance
+
+### Environment
+
+Use the accepted Kali Linux development environment and project
+virtual environment. Install the repository-pinned requirements
+in the appropriate isolated environment.
+
+Current application version: 0.3.0.
+
+### Runtime configuration
+
+The runtime factory is backend.app.runtime:create_runtime_app.
+
+The runtime accepts explicit configuration or the established
+environment variables:
+
+- VYURAX_EVENT_STORE_PATH
+- VYURAX_EVENT_SHARED_SECRET
+- VYURAX_MONITORING_API_KEY
+
+Use an absolute database path, a valid event-signing secret
+and a separately managed monitoring credential.
+
+Never place actual credential values in documentation or
+version-controlled configuration examples.
+
+### Local controlled startup
+
+From the repository root with the project virtual environment
+active and the required configuration already established:
+
+    uvicorn backend.app.runtime:create_runtime_app --factory --host 127.0.0.1 --port 8000
+
+Open the dashboard locally at http://127.0.0.1:8000/.
+
+Supply the monitoring API key through the dashboard's
+authentication input. Do not embed it in a URL.
+
+Use a separate temporary database, disposable credentials and
+an available loopback port for validation. Do not replace,
+delete or repurpose an existing runtime database for a test.
+
+### Validation expectations
+
+The controlled fresh runtime contains 32 logical components.
+Authenticated monitoring endpoints should be available.
+The default Layer 1 observation provider is not configured,
+and no live operational observations should be inferred.
+
+The release is intended for local controlled research.
+External exposure or operational deployment is not authorized
+by the engineering acceptance evidence.
+
+### Current implementation boundaries
+
+- Eight logical defensive layers are represented in two opposing
+  defensive formations with 32 logical active/standby components.
+- Layer 1 provides controlled engineering contracts for health,
+  evidence collection, sensor and firewall lifecycle validation,
+  threat processing, recovery, rotation, remediation and monitoring.
+- These contracts do not constitute authorization to execute
+  physical or operational security actions.
+- The default runtime observation provider is not configured.
+- Domain-specific assessment adapters and automatic observation
+  collection are not implemented in the default runtime.
+- Operational evidence authentication is not established.
+- Current laboratory isolation has not been revalidated.
+- Live autonomous recovery, durable operational CADR execution,
+  automatic remediation and reintegration are not established as
+  operational capabilities.
+- Layers 2 through 8 remain logical architecture rather than
+  completed operational security implementations.
+- Production readiness and production performance are not established.
+
+---
+
+## Preserved earlier-release reference
+
+The following original content is retained for historical and technical reference. Earlier release identifiers, test counts and implementation-status statements describe their original baseline. Use the current release section above for current status and authorization boundaries.
+
 # VYURAX Prototype Deployment and Setup
 
 ## 1. Deployment Classification

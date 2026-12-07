@@ -26,3 +26,25 @@ venv/
 
 # Local secrets
 *.secret
+
+# Environment variants
+.env.*
+!.env.example
+
+# Generated runtime and engineering outputs
+/logs/
+/reports/
+/artifacts/
+/test-results/
+
+# Test coverage
+.coverage
+.coverage.*
+coverage.xml
+/htmlcov/
+
+# Local credential material
+/credentials/
+/secrets/
+*.pem
+*.key

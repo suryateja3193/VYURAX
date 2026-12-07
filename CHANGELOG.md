@@ -1,3 +1,70 @@
+# Prototype v0.3 - Current release record
+
+**Target release:** Prototype v0.3 (0.3.0)
+
+**Release status:** Release regression accepted; final engineering acceptance and Git synchronization remain pending.
+
+**Classification:** Research and controlled laboratory prototype.
+Not a production-ready operational cybersecurity platform.
+
+**Engineering baseline:** Phase 4, through Step 15E, December 2026.
+
+The current release section below supersedes conflicting earlier
+release-status statements in the preserved historical reference.
+Historical test results and previous release identifiers remain
+valid only for their originally recorded development stages.
+
+## [0.3.0] - Unreleased
+
+Target release: Prototype v0.3.
+
+### Added
+
+- Layer 1 health-observation models and integration contracts.
+- Bounded Suricata, firewall and configuration evidence collectors.
+- Suricata execution-boundary and lifecycle validation contracts.
+- Firewall execution-boundary and action-lifecycle contracts.
+- Threat classification, evidence-quality assessment and correlation.
+- Advisory threat-event integration, persistence and routing contracts.
+- Layer 1 ASLFR evidence, replacement and coordination safeguards.
+- Layer 1 CADR evidence, policy and rotation coordination safeguards.
+- Layer 1 ACRR evidence, ownership and remediation coordination.
+- Read-only runtime observation aggregation and Layer 1 monitoring.
+- Layer 1 monitoring API and SOC dashboard presentation.
+- Controlled end-to-end security and logical recovery regression.
+- Isolated runtime observation and API performance benchmark.
+
+### Changed
+
+- Expanded repository ignore-policy protection.
+- Replaced the fixed EventStore benchmark signing value with
+  per-scenario ephemeral signing material.
+- Corrected application and dashboard release metadata.
+- Expanded technical documentation for current engineering boundaries.
+
+### Verified
+
+- 12,811 permanent regression cases passed at the accepted baseline.
+- 175 Major Step 14 consolidated cases passed.
+- 42 controlled benchmark scenarios recorded.
+- 39 repository ignore-policy probes passed.
+- Isolated runtime startup, authenticated monitoring,
+  responsive Firefox content and restart persistence verified.
+
+### Limitations
+
+This release remains a controlled research prototype.
+No operational sensor execution, firewall mutation, automatic
+live recovery or production-readiness authorization is granted.
+
+Release publication remains pending final engineering acceptance.
+
+---
+
+## Previous release history
+
+The following earlier changelog content is retained for historical reference.
+
 # Changelog
 
 All notable changes to VYURAX are documented here.

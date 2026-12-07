@@ -1,3 +1,88 @@
+# Prototype v0.3 - Current release record
+
+**Target release:** Prototype v0.3 (0.3.0)
+
+**Release status:** Release regression accepted; final engineering acceptance and Git synchronization remain pending.
+
+**Classification:** Research and controlled laboratory prototype.
+Not a production-ready operational cybersecurity platform.
+
+**Engineering baseline:** Phase 4, through Step 15E, December 2026.
+
+The current release section below supersedes conflicting earlier
+release-status statements in the preserved historical reference.
+Historical test results and previous release identifiers remain
+valid only for their originally recorded development stages.
+
+## Current release overview
+
+VYURAX is an adaptive, self-recovering cybersecurity defense
+architecture research prototype built around two corresponding
+eight-layer logical defensive formations.
+
+- Chakravyuham: primary formation, clockwise coordination.
+- Chakrashakata: secondary formation, anticlockwise coordination.
+- Each formation contains eight layers, each represented by
+  an active and standby logical component.
+- Same-layer and same-formation replacement, generation-aware
+  recovery ownership, constrained rotation and authenticated
+  event processing form the core architecture.
+
+### Current engineering capabilities
+
+Phase 4 adds controlled Layer 1 health and evidence processing,
+Suricata and firewall execution-boundary contracts, threat
+classification and correlation, advisory event processing,
+ASLFR/CADR/ACRR coordination safeguards, read-only monitoring
+integration and an enhanced SOC dashboard.
+
+The current application and dashboard metadata use version
+0.3.0 and Prototype v0.3 respectively.
+
+### Accepted verification baseline
+
+- Complete permanent regression: 12,811 passing cases.
+- Major Step 14 consolidated regression: 175 passing cases.
+- Repository hygiene validation: 39 passing ignore-policy probes.
+- Actual isolated runtime: 32 logical components and 10
+  authenticated monitoring endpoints.
+- Firefox responsive content widths: 1366, 1024, 768, 450
+  and 390 pixels, with the last measured inside an iframe.
+- Tested runtime restart persistence: verified.
+- Final release regression: 12,811 passing cases.
+- Final engineering acceptance and Git synchronization: pending.
+
+See the current sections in the architecture, security,
+implementation-status, deployment, testing and operations documents
+before relying on historical instructions.
+
+### Current implementation boundaries
+
+- Eight logical defensive layers are represented in two opposing
+  defensive formations with 32 logical active/standby components.
+- Layer 1 provides controlled engineering contracts for health,
+  evidence collection, sensor and firewall lifecycle validation,
+  threat processing, recovery, rotation, remediation and monitoring.
+- These contracts do not constitute authorization to execute
+  physical or operational security actions.
+- The default runtime observation provider is not configured.
+- Domain-specific assessment adapters and automatic observation
+  collection are not implemented in the default runtime.
+- Operational evidence authentication is not established.
+- Current laboratory isolation has not been revalidated.
+- Live autonomous recovery, durable operational CADR execution,
+  automatic remediation and reintegration are not established as
+  operational capabilities.
+- Layers 2 through 8 remain logical architecture rather than
+  completed operational security implementations.
+- Production readiness and production performance are not established.
+
+---
+
+## Preserved earlier-release reference
+
+The following original content is retained for historical and technical reference. Earlier release identifiers, test counts and implementation-status statements describe their original baseline. Use the current release section above for current status and authorization boundaries.
+
 # VYURAX
 
 **Adaptive, Self-Recovering Cybersecurity Defense Architecture**

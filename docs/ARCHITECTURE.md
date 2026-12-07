@@ -1,3 +1,112 @@
+# Prototype v0.3 - Current release record
+
+**Target release:** Prototype v0.3 (0.3.0)
+
+**Release status:** Release regression accepted; final engineering acceptance and Git synchronization remain pending.
+
+**Classification:** Research and controlled laboratory prototype.
+Not a production-ready operational cybersecurity platform.
+
+**Engineering baseline:** Phase 4, through Step 15E, December 2026.
+
+The current release section below supersedes conflicting earlier
+release-status statements in the preserved historical reference.
+Historical test results and previous release identifiers remain
+valid only for their originally recorded development stages.
+
+## Current architecture: Layer 1 controlled integration
+
+### Defensive topology
+
+The primary and secondary formations each represent eight
+logical defensive layers with active and standby components.
+The complete inventory contains 32 logical components.
+
+The architectural layer sequence is:
+
+1. External perimeter.
+2. Network segmentation.
+3. Identity and access.
+4. Endpoint and workload.
+5. Application.
+6. Data protection.
+7. Privileged infrastructure.
+8. Critical asset protection.
+
+Chakravyuham coordinates clockwise and Chakrashakata
+coordinates anticlockwise. Their component identities and
+coordination scopes remain distinct.
+
+### Layer 1 engineering flow
+
+    Supplied or synthetic observations
+        -> health and evidence validation
+        -> threat assessment and correlation
+        -> advisory event and evidence processing
+        -> recovery/rotation/remediation coordination contracts
+        -> read-only runtime observation aggregation
+        -> authenticated monitoring API
+        -> SOC dashboard
+
+This is an architectural relationship between implemented
+contracts, not proof that all modules are automatically connected
+to live operational tools.
+
+### Recovery, rotation and remediation
+
+ASLFR supports controlled same-layer and same-formation logical
+replacement. Component generation and durable recovery records
+are used to distinguish current and stale state.
+
+CADR supports constrained logical rotation and associated
+policy, revision, health and coordination validation.
+
+ACRR provides remediation records, shared operation ownership,
+trust-generation-related contracts and reintegration safeguards.
+
+Operational authority is not granted by advisory evidence or
+by successful contract verification.
+
+### Runtime and presentation
+
+The FastAPI application exposes authenticated, read-only
+monitoring endpoints. SQLite provides persistent logical state.
+The dashboard represents best-effort monitoring snapshots;
+live and persisted snapshots are not atomic with one another.
+
+The Layer 1 reader covers four logical component scopes and
+seven observation domains, for 28 possible observations.
+
+The default runtime does not automatically populate those
+observations with live operational evidence.
+
+### Current implementation boundaries
+
+- Eight logical defensive layers are represented in two opposing
+  defensive formations with 32 logical active/standby components.
+- Layer 1 provides controlled engineering contracts for health,
+  evidence collection, sensor and firewall lifecycle validation,
+  threat processing, recovery, rotation, remediation and monitoring.
+- These contracts do not constitute authorization to execute
+  physical or operational security actions.
+- The default runtime observation provider is not configured.
+- Domain-specific assessment adapters and automatic observation
+  collection are not implemented in the default runtime.
+- Operational evidence authentication is not established.
+- Current laboratory isolation has not been revalidated.
+- Live autonomous recovery, durable operational CADR execution,
+  automatic remediation and reintegration are not established as
+  operational capabilities.
+- Layers 2 through 8 remain logical architecture rather than
+  completed operational security implementations.
+- Production readiness and production performance are not established.
+
+---
+
+## Preserved earlier-release reference
+
+The following original content is retained for historical and technical reference. Earlier release identifiers, test counts and implementation-status statements describe their original baseline. Use the current release section above for current status and authorization boundaries.
+
 # VYURAX Architecture
 
 ## 1. Purpose

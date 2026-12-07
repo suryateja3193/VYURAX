@@ -1,3 +1,128 @@
+# Prototype v0.3 - Current release record
+
+**Target release:** Prototype v0.3 (0.3.0)
+
+**Release status:** Release regression accepted; final engineering acceptance and Git synchronization remain pending.
+
+**Classification:** Research and controlled laboratory prototype.
+Not a production-ready operational cybersecurity platform.
+
+**Engineering baseline:** Phase 4, through Step 15E, December 2026.
+
+The current release section below supersedes conflicting earlier
+release-status statements in the preserved historical reference.
+Historical test results and previous release identifiers remain
+valid only for their originally recorded development stages.
+
+## Current verification baseline
+
+### Permanent regression
+
+| Validation | Accepted result |
+|---|---:|
+| Complete permanent regression | 12,811 passed |
+| Major Step 14 consolidated regression | 175 passed |
+| Major Step 14 new permanent cases | 175 |
+| Step 15B candidate regression | 12,811 passed |
+| Step 15B installed regression | 12,811 passed |
+| Step 15B ignore-policy probes | 39 passed |
+
+The candidate and installed runs exercise the same permanent
+test inventory. Their execution counts must not be combined
+and represented as distinct permanent tests.
+
+### Runtime and browser acceptance
+
+Step 15C exercised an actual loopback runtime, disposable SQLite
+database, temporary credentials and Firefox.
+
+Verified within the tested scope:
+
+- 32 logical components, eight layers and both formations.
+- Ten authenticated monitoring endpoints.
+- Missing and incorrect API-key rejection.
+- Layer 1 read-only method restrictions.
+- Automatic and manual dashboard refresh.
+- Layer 1 protected-display clearing and reconnection.
+- No authentication persistence across the tested reload.
+- Restart preservation of logical component state.
+- Zero captured JavaScript exceptions and console errors.
+- Eleven supplied screenshot images reviewed for visible layout defects.
+
+Top-level Firefox content widths were 1366, 1024, 768 and
+450 pixels. Exact 390-pixel content was verified using a
+same-origin Firefox iframe.
+
+Native mobile-device verification, full-page visual coverage
+and formal accessibility compliance were not established.
+
+### Controlled performance evidence
+
+Major Step 14 recorded 42 benchmark scenarios:
+
+- Eight original EventStore benchmark scenarios.
+- Sixteen updated EventStore benchmark scenarios.
+- Three observation-processing benchmark scenarios.
+- Fifteen in-process monitoring API benchmark scenarios.
+
+The accepted benchmark measurements included 56,000 event
+writes, 3,000 observation evaluations and 1,500 measured
+API requests across the recorded scenarios.
+
+Representative updated EventStore throughput was approximately
+207-243 events per second in the recorded environment.
+
+Observation-processing throughput was approximately
+2,001-2,064 evaluations per second across the tested
+concurrency levels.
+
+The four-thread observation scenario recorded approximately
+0.735 ms p95 latency and 131.491 ms maximum latency.
+
+The measurements are environment-specific and include
+software and thread scheduling overhead. The API measurements
+used an in-process TestClient, not an external network.
+
+They do not establish production throughput, live security
+response latency or a production performance guarantee.
+The cause of EventStore contention has not been established.
+
+### Release regression status
+
+Step 15E completed the isolated Prototype v0.3 release
+regression: 12,811 passing cases in 172.41 seconds, with
+zero failures, errors or skipped cases.
+
+Final documentation maintenance and acceptance remain
+subject to the Step 15F verification gates.
+
+### Current implementation boundaries
+
+- Eight logical defensive layers are represented in two opposing
+  defensive formations with 32 logical active/standby components.
+- Layer 1 provides controlled engineering contracts for health,
+  evidence collection, sensor and firewall lifecycle validation,
+  threat processing, recovery, rotation, remediation and monitoring.
+- These contracts do not constitute authorization to execute
+  physical or operational security actions.
+- The default runtime observation provider is not configured.
+- Domain-specific assessment adapters and automatic observation
+  collection are not implemented in the default runtime.
+- Operational evidence authentication is not established.
+- Current laboratory isolation has not been revalidated.
+- Live autonomous recovery, durable operational CADR execution,
+  automatic remediation and reintegration are not established as
+  operational capabilities.
+- Layers 2 through 8 remain logical architecture rather than
+  completed operational security implementations.
+- Production readiness and production performance are not established.
+
+---
+
+## Preserved earlier-release reference
+
+The following original content is retained for historical and technical reference. Earlier release identifiers, test counts and implementation-status statements describe their original baseline. Use the current release section above for current status and authorization boundaries.
+
 # VYURAX Testing and Validation
 
 ## 1. Purpose

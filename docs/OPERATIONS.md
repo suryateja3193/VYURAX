@@ -1,3 +1,115 @@
+# Prototype v0.3 - Current release record
+
+**Target release:** Prototype v0.3 (0.3.0)
+
+**Release status:** Release regression accepted; final engineering acceptance and Git synchronization remain pending.
+
+**Classification:** Research and controlled laboratory prototype.
+Not a production-ready operational cybersecurity platform.
+
+**Engineering baseline:** Phase 4, through Step 15E, December 2026.
+
+The current release section below supersedes conflicting earlier
+release-status statements in the preserved historical reference.
+Historical test results and previous release identifiers remain
+valid only for their originally recorded development stages.
+
+## Current monitoring and operational guidance
+
+### Interpret the dashboard correctly
+
+For a controlled fresh runtime the expected logical inventory
+contains 32 components across eight defensive layers and two
+formations.
+
+Six available monitoring sources indicate availability of the
+existing monitoring-source interfaces. The dashboard healthy
+status is not proof of healthy operational perimeter defense.
+
+Zero unresolved recovery records or pending events describes
+the current logical monitoring snapshot. It does not prove
+that no security incidents exist.
+
+### Layer 1 monitoring
+
+The default Layer 1 view contains four component scopes,
+seven supported observation domains and 28 possible observations.
+
+With no configured observation provider, the expected
+presentation includes:
+
+- Observation provider not configured.
+- No live evidence established.
+- Zero present advisory observations.
+- Zero authenticated observations.
+- Indeterminate observation states.
+- Advisory-only classification.
+
+Do not reinterpret absent observations as healthy operational
+components or successful threat containment.
+
+### Runtime credentials and restart
+
+Manage credentials outside version-controlled source.
+Never paste actual keys into shared output.
+
+Use the configured local runtime and authorized database path.
+Stop only the process that is known to belong to the intended
+runtime instance.
+
+The isolated browser acceptance verified logical component
+persistence after restart. It did not establish the behavior
+of a live operational sensor or firewall chain.
+
+### Operational restrictions
+
+Do not execute sensor lifecycle actions, modify firewall rules,
+change network namespaces or perform automatic recovery,
+rotation, remediation or reintegration on the basis of
+advisory monitoring data.
+
+Current laboratory isolation must be separately established
+before any future authorized operational work.
+
+### Nonblocking dashboard maintenance findings
+
+- Improve scrollbar color consistency with the dark theme.
+- Review contrast of secondary text.
+- Consider shorter human-readable timestamp presentation.
+- Clarify that healthy monitoring status represents the
+  monitored source interfaces rather than operational defense.
+- Improve future screenshot coverage and reset scroll position
+  explicitly before capturing overview images.
+
+These findings do not block the controlled visual acceptance.
+
+### Current implementation boundaries
+
+- Eight logical defensive layers are represented in two opposing
+  defensive formations with 32 logical active/standby components.
+- Layer 1 provides controlled engineering contracts for health,
+  evidence collection, sensor and firewall lifecycle validation,
+  threat processing, recovery, rotation, remediation and monitoring.
+- These contracts do not constitute authorization to execute
+  physical or operational security actions.
+- The default runtime observation provider is not configured.
+- Domain-specific assessment adapters and automatic observation
+  collection are not implemented in the default runtime.
+- Operational evidence authentication is not established.
+- Current laboratory isolation has not been revalidated.
+- Live autonomous recovery, durable operational CADR execution,
+  automatic remediation and reintegration are not established as
+  operational capabilities.
+- Layers 2 through 8 remain logical architecture rather than
+  completed operational security implementations.
+- Production readiness and production performance are not established.
+
+---
+
+## Preserved earlier-release reference
+
+The following original content is retained for historical and technical reference. Earlier release identifiers, test counts and implementation-status statements describe their original baseline. Use the current release section above for current status and authorization boundaries.
+
 # VYURAX Prototype Operations Guide
 
 ## 1. Purpose

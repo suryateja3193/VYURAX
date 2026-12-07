@@ -1,3 +1,90 @@
+# Prototype v0.3 - Current release record
+
+**Target release:** Prototype v0.3 (0.3.0)
+
+**Release status:** Release regression accepted; final engineering acceptance and Git synchronization remain pending.
+
+**Classification:** Research and controlled laboratory prototype.
+Not a production-ready operational cybersecurity platform.
+
+**Engineering baseline:** Phase 4, through Step 15E, December 2026.
+
+The current release section below supersedes conflicting earlier
+release-status statements in the preserved historical reference.
+Historical test results and previous release identifiers remain
+valid only for their originally recorded development stages.
+
+## Current implementation and acceptance status
+
+| Capability | Status |
+|---|---|
+| Dual eight-layer logical architecture | Implemented |
+| 32-component active/standby inventory | Implemented |
+| Persistent logical component state | Implemented |
+| ASLFR logical failover | Implemented and tested |
+| CADR logical rotation | Implemented and tested |
+| ACRR ownership and remediation contracts | Implemented and tested |
+| Layer 1 health and evidence collectors | Controlled engineering implementation |
+| Suricata execution and lifecycle contracts | Controlled engineering implementation |
+| Firewall action lifecycle contracts | Controlled engineering implementation |
+| Threat classification and correlation | Advisory implementation |
+| Threat-event processing | Advisory implementation |
+| Layer 1 runtime observations | Read-only advisory |
+| Monitoring API and SOC dashboard | Implemented and tested |
+| Default live observation provider | Not configured |
+| Automatic observation collection | Not implemented |
+| Operational evidence authentication | Not established |
+| Laboratory isolation for current boot | Not revalidated |
+| Live autonomous recovery chain | Not verified |
+| Durable operational CADR execution | Not verified |
+| Operational automatic remediation | Not authorized |
+| Layers 2-8 operational implementation | Pending |
+| Production readiness | Not established |
+
+### Acceptance baseline
+
+The accepted permanent test inventory contains 12,811 cases.
+Major Step 14 contributed 175 permanent regression cases.
+Step 15B retained the complete test inventory while correcting
+repository hygiene and runtime/dashboard version metadata.
+
+Step 15C accepted controlled runtime and Firefox behavior
+within the tested scope, with documented visual limitations.
+
+Technical documentation updates and the Step 15E release
+regression have completed. All 12,811 regression cases passed.
+Final engineering acceptance, evidence preservation and Git
+synchronization remain pending.
+
+Phase 5 development remains on hold until separately authorized.
+
+### Current implementation boundaries
+
+- Eight logical defensive layers are represented in two opposing
+  defensive formations with 32 logical active/standby components.
+- Layer 1 provides controlled engineering contracts for health,
+  evidence collection, sensor and firewall lifecycle validation,
+  threat processing, recovery, rotation, remediation and monitoring.
+- These contracts do not constitute authorization to execute
+  physical or operational security actions.
+- The default runtime observation provider is not configured.
+- Domain-specific assessment adapters and automatic observation
+  collection are not implemented in the default runtime.
+- Operational evidence authentication is not established.
+- Current laboratory isolation has not been revalidated.
+- Live autonomous recovery, durable operational CADR execution,
+  automatic remediation and reintegration are not established as
+  operational capabilities.
+- Layers 2 through 8 remain logical architecture rather than
+  completed operational security implementations.
+- Production readiness and production performance are not established.
+
+---
+
+## Preserved earlier-release reference
+
+The following original content is retained for historical and technical reference. Earlier release identifiers, test counts and implementation-status statements describe their original baseline. Use the current release section above for current status and authorization boundaries.
+
 # VYURAX Implementation Status
 
 ## 1. Release Identity
