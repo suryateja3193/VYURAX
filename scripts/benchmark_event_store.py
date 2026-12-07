@@ -1,6 +1,7 @@
 """Opt-in EventStore concurrency and write-performance benchmark."""
 
 import argparse
+import secrets
 import sys
 import tempfile
 import time
@@ -15,7 +16,7 @@ from backend.app.core.event_manager import EventManager
 from backend.app.core.event_store import EventStore
 
 
-BENCHMARK_SECRET = b"VYURAX-STEP22-BENCHMARK-SECRET-0001"
+
 
 
 def percentile(values, percent):
@@ -42,7 +43,7 @@ def run_benchmark(database_path, event_count, concurrency, independent):
     ]
 
     # Prepare and authenticate events outside the measured write interval.
-    manager = EventManager("primary", BENCHMARK_SECRET)
+    manager = EventManager("primary", secrets.token_bytes(32))
     events = [
         create_event(manager, sequence)
         for sequence in range(event_count)
@@ -105,9 +106,9 @@ def main():
 
     if any(value < 1 for value in args.concurrency):
         parser.error("concurrency values must be at least 1")
-        
+
     if len(set(args.concurrency)) != len(args.concurrency):
-    	parser.error("concurrency values must be unique")
+        parser.error("concurrency values must be unique")
 
     print(f"Events per run: {args.events}")
     print(f"Concurrency levels: {args.concurrency}")
