@@ -1192,6 +1192,155 @@
             }
         }
 
+
+
+        /* Layer 1 perimeter observation monitoring */
+
+        #layer1-monitoring {
+            margin-top: 18px;
+            margin-bottom: 18px;
+            min-width: 0;
+        }
+
+        #layer1-monitoring .l1-grid {
+            display: grid;
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+            gap: 14px;
+        }
+
+        #layer1-monitoring .l1-formation {
+            min-width: 0;
+            padding: 15px;
+            border: 1px solid var(--border);
+            border-radius: 10px;
+            background: rgba(8, 19, 33, 0.75);
+        }
+
+        #layer1-monitoring .l1-formation.primary {
+            border-top: 2px solid var(--cyan);
+        }
+
+        #layer1-monitoring .l1-formation.secondary {
+            border-top: 2px solid var(--violet);
+        }
+
+        #layer1-monitoring .l1-formation h3 {
+            margin-bottom: 12px;
+            color: var(--cyan-soft);
+            overflow-wrap: anywhere;
+        }
+
+        #layer1-monitoring .l1-formation.secondary h3 {
+            color: #b6a2ff;
+        }
+
+        #layer1-monitoring .l1-component {
+            min-width: 0;
+            margin-top: 12px;
+            padding: 12px;
+            border: 1px solid var(--border);
+            border-radius: 8px;
+            background: var(--panel);
+        }
+
+        #layer1-monitoring .l1-component strong,
+        #layer1-monitoring .l1-component p,
+        #layer1-monitoring .l1-domain {
+            overflow-wrap: anywhere;
+        }
+
+        #layer1-monitoring .l1-component p {
+            margin: 5px 0;
+            color: var(--muted);
+            font-size: 11px;
+        }
+
+        #layer1-monitoring .l1-domain {
+            display: grid;
+            grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr);
+            gap: 8px;
+            padding: 8px 0;
+            border-bottom: 1px solid var(--border);
+            font-size: 11px;
+        }
+
+        #layer1-monitoring .l1-domain:last-child {
+            border-bottom: 0;
+        }
+
+        #layer1-monitoring .l1-domain-value {
+            min-width: 0;
+            text-align: right;
+        }
+
+        #layer1-monitoring .l1-domain-value small {
+            display: block;
+            color: var(--muted);
+            font-size: 10px;
+        }
+
+        #layer1-monitoring .l1-consistent {
+            color: var(--cyan-soft);
+        }
+
+        #layer1-monitoring .l1-blocked {
+            color: var(--red);
+        }
+
+        #layer1-monitoring .l1-warning {
+            color: var(--yellow);
+        }
+
+        #layer1-monitoring .l1-unknown {
+            color: var(--muted);
+        }
+
+        #layer1-monitoring .l1-summary {
+            display: grid;
+            grid-template-columns: repeat(4, minmax(0, 1fr));
+            gap: 12px;
+            margin: 14px 0;
+        }
+
+        #layer1-monitoring .l1-summary > div {
+            min-width: 0;
+            padding: 12px;
+            border: 1px solid var(--border);
+            border-radius: 8px;
+            background: var(--panel-light);
+        }
+
+        #layer1-monitoring .l1-summary strong {
+            display: block;
+            color: var(--cyan-soft);
+            font-size: 21px;
+        }
+
+        #layer1-monitoring .l1-summary span {
+            color: var(--muted);
+            font-size: 10px;
+        }
+
+        @media (max-width: 860px) {
+            #layer1-monitoring .l1-grid {
+                grid-template-columns: 1fr;
+            }
+
+            #layer1-monitoring .l1-summary {
+                grid-template-columns: repeat(2, minmax(0, 1fr));
+            }
+        }
+
+        @media (max-width: 480px) {
+            #layer1-monitoring .l1-domain {
+                grid-template-columns: 1fr;
+            }
+
+            #layer1-monitoring .l1-domain-value {
+                text-align: left;
+            }
+        }
+
     </style>
 </head>
 
@@ -1216,6 +1365,7 @@
             <a class="nav-link" href="#formations"><span class="nav-icon">⟳</span> Formations</a>
             <a class="nav-link" href="#aslfr"><span class="nav-icon">⛨</span> ASLFR Recovery</a>
             <a class="nav-link" href="#cadr"><span class="nav-icon">⤢</span> CADR Operations</a>
+            <a class="nav-link" href="#layer1-monitoring"><span class="nav-icon">◈</span> Layer 1 Monitoring</a>
             <a class="nav-link" href="#acrr"><span class="nav-icon">⛨</span> ACRR Monitoring</a>
             <a class="nav-link" href="#events"><span class="nav-icon">⌁</span> Event Monitoring</a>
             <a class="nav-link" href="#firewall-audit"><span class="nav-icon">▤</span> Firewall Audit</a>
@@ -1415,6 +1565,56 @@
                     <div id="cadrStatus" class="muted">Loading...</div>
                 </section>
 
+
+
+            <section class="panel full-width" id="layer1-monitoring"
+                     aria-labelledby="layer1-heading">
+                <div class="panel-heading">
+                    <div>
+                        <div class="eyebrow">PERIMETER DEFENSE</div>
+                        <h2 id="layer1-heading">Layer 1 — Perimeter Defense Monitoring</h2>
+                        <p>Read-only advisory observations across both defensive formations</p>
+                    </div>
+                    <span class="badge">ADVISORY ONLY</span>
+                </div>
+
+                <div class="snapshot-note">
+                    Best-effort, non-atomic observation snapshot.
+                    Evidence consistency is not authenticated operational health.
+                </div>
+
+                <p id="layer1Status" class="muted" role="status"
+                   aria-live="polite">Awaiting authenticated collection.</p>
+
+                <div class="l1-summary">
+                    <div>
+                        <strong id="layer1Components">—</strong>
+                        <span>Observed component scopes</span>
+                    </div>
+                    <div>
+                        <strong>7</strong>
+                        <span>Supported observation domains</span>
+                    </div>
+                    <div>
+                        <strong id="layer1Observations">—</strong>
+                        <span>Present advisory observations / 28 possible</span>
+                    </div>
+                    <div>
+                        <strong id="layer1Authenticated">—</strong>
+                        <span>Authenticated observations</span>
+                    </div>
+                </div>
+
+                <div id="layer1Formations" class="l1-grid"></div>
+
+                <div class="operational-note">
+                    <strong>Execution boundary:</strong>
+                    Operational execution, automatic recovery, rotation,
+                    remediation, reintegration and trust restoration are
+                    not authorized by this monitoring interface.
+                    Laboratory isolation is not verified.
+                </div>
+            </section>
 
             <section class="panel full-width" id="acrr"
                      aria-labelledby="acrrHeading">
@@ -2501,6 +2701,375 @@ function renderACRR(snapshot) {
     );
 }
 
+
+const LAYER1_DOMAINS = Object.freeze([
+    "HEALTH", "SURICATA", "FIREWALL",
+    "THREAT", "ASLFR", "CADR", "ACRR"
+]);
+
+const LAYER1_STATES = Object.freeze({
+    EVIDENCE_CONSISTENT: ["Evidence consistent", "l1-consistent"],
+    BLOCKED: ["Blocked", "l1-blocked"],
+    DEGRADED: ["Degraded", "l1-warning"],
+    STALE: ["Stale", "l1-warning"],
+    UNAVAILABLE: ["Unavailable", "l1-unknown"],
+    INDETERMINATE: ["Indeterminate", "l1-unknown"]
+});
+
+const LAYER1_AUTHORITY_FIELDS = Object.freeze([
+    "evidence_authenticated",
+    "operational_status_verified",
+    "laboratory_isolation_verified",
+    "operational_execution_authorized",
+    "automatic_recovery_authorized",
+    "automatic_rotation_authorized",
+    "automatic_remediation_authorized",
+    "firewall_mutation_authorized",
+    "sensor_execution_authorized",
+    "trust_restoration_authorized",
+    "reintegration_authorized"
+]);
+
+function layer1Object(value) {
+    return value !== null &&
+        typeof value === "object" &&
+        !Array.isArray(value);
+}
+
+function layer1Boundary(value) {
+    return layer1Object(value) &&
+        LAYER1_AUTHORITY_FIELDS.every(
+            field => value[field] === false
+        );
+}
+
+function layer1Element(tag, text, className) {
+    const element = document.createElement(tag);
+
+    if (text !== undefined) {
+        element.textContent = text;
+    }
+
+    if (className) {
+        element.className = className;
+    }
+
+    return element;
+}
+
+function clearLayer1(message) {
+    $("layer1Components").textContent = "—";
+    $("layer1Observations").textContent = "—";
+    $("layer1Authenticated").textContent = "—";
+    $("layer1Formations").replaceChildren();
+    $("layer1Status").textContent = message;
+}
+
+function layer1ExpectedIds() {
+    return ["PRIMARY", "SECONDARY"].flatMap(
+        formation => ["ACTIVE", "STANDBY"].map(
+            role => `L1-${formation}-${role}`
+        )
+    );
+}
+
+function layer1Timestamp(value) {
+    return typeof value === "string" &&
+        value.length <= 64 &&
+        Number.isFinite(Date.parse(value));
+}
+
+function validateLayer1(snapshot) {
+    if (!layer1Boundary(snapshot) ||
+        snapshot.schema_version !== 1 ||
+        snapshot.classification !== "LAYER1_ADVISORY_MONITORING" ||
+        snapshot.snapshot_type !== "best_effort" ||
+        snapshot.atomic !== false ||
+        snapshot.read_only !== true ||
+        typeof snapshot.provider_configured !== "boolean" ||
+        !layer1Timestamp(snapshot.collected_at) ||
+        snapshot.expected_components !== 4 ||
+        !Array.isArray(snapshot.components) ||
+        snapshot.components.length > 4 ||
+        snapshot.observed_components !== snapshot.components.length ||
+        typeof snapshot.component_inventory_complete !== "boolean" ||
+        !Array.isArray(snapshot.required_domains) ||
+        snapshot.required_domains.join(",") !== LAYER1_DOMAINS.join(",") ||
+        !["available", "partial", "unavailable", "not_configured"]
+            .includes(snapshot.status)) {
+        throw new Error("Invalid Layer 1 snapshot.");
+    }
+
+    const expected = layer1ExpectedIds();
+    const seen = new Set();
+
+    for (const component of snapshot.components) {
+        if (!layer1Object(component) ||
+            !expected.includes(component.component_id) ||
+            seen.has(component.component_id) ||
+            !["primary", "secondary"].includes(component.formation) ||
+            !component.component_id.startsWith(
+                `L1-${component.formation.toUpperCase()}-`
+            ) ||
+            component.layer_id !== 1 ||
+            !["active", "standby"].includes(component.role) ||
+            !Number.isSafeInteger(component.component_generation) ||
+            component.component_generation < 0) {
+            throw new Error("Invalid Layer 1 component.");
+        }
+
+        seen.add(component.component_id);
+
+        if (component.observations === null) {
+            if (component.error !==
+                "LAYER1_OBSERVATION_SOURCE_UNAVAILABLE") {
+                throw new Error("Invalid observation error.");
+            }
+
+            continue;
+        }
+
+        const observation = component.observations;
+
+        if (component.error !== null ||
+            !layer1Boundary(observation) ||
+            observation.schema_version !== 1 ||
+            observation.scope !== "READ_ONLY_ADVISORY" ||
+            observation.formation !== component.formation ||
+            observation.layer_id !== 1 ||
+            observation.component_id !== component.component_id ||
+            observation.component_generation !==
+                component.component_generation ||
+            !layer1Timestamp(observation.evaluated_at) ||
+            !Number.isSafeInteger(observation.max_age_microseconds) ||
+            observation.max_age_microseconds <= 0 ||
+            observation.max_age_microseconds > 300000000 ||
+            !Array.isArray(observation.domains) ||
+            observation.domains.length !== 7 ||
+            !Array.isArray(observation.missing_domains) ||
+            typeof observation.complete !== "boolean" ||
+            typeof observation.contains_synthetic_evidence !== "boolean" ||
+            !Object.hasOwn(LAYER1_STATES, observation.state)) {
+            throw new Error("Invalid observation snapshot.");
+        }
+
+        const domainSet = new Set();
+        const missing = [];
+        let synthetic = false;
+
+        for (const domain of observation.domains) {
+            if (!layer1Object(domain) ||
+                !LAYER1_DOMAINS.includes(domain.domain) ||
+                domainSet.has(domain.domain) ||
+                !Object.hasOwn(LAYER1_STATES, domain.state) ||
+                typeof domain.present !== "boolean") {
+                throw new Error("Invalid observation domain.");
+            }
+
+            domainSet.add(domain.domain);
+
+            if (domain.present) {
+                if (!["SYNTHETIC", "SUPPLIED"].includes(domain.origin) ||
+                    !layer1Timestamp(domain.observed_at) ||
+                    Date.parse(domain.observed_at) >
+                        Date.parse(observation.evaluated_at) ||
+                    typeof domain.observation_id !== "string" ||
+                    !/^[a-f0-9]{64}$/.test(domain.observation_id)) {
+                    throw new Error("Invalid supplied observation.");
+                }
+
+                if (domain.origin === "SYNTHETIC") {
+                    synthetic = true;
+                }
+            } else {
+                if (domain.origin !== null ||
+                    domain.observed_at !== null ||
+                    domain.observation_id !== null ||
+                    domain.state !== "INDETERMINATE") {
+                    throw new Error("Invalid missing observation.");
+                }
+
+                missing.push(domain.domain);
+            }
+        }
+
+        if (observation.complete !== (missing.length === 0) ||
+            observation.contains_synthetic_evidence !== synthetic ||
+            observation.missing_domains.slice().sort().join(",") !==
+                missing.slice().sort().join(",")) {
+            throw new Error("Inconsistent observation inventory.");
+        }
+
+        if (!snapshot.provider_configured &&
+            observation.domains.some(domain => domain.present)) {
+            throw new Error("Unexpected unconfigured evidence.");
+        }
+    }
+
+    const missingIds = expected.filter(id => !seen.has(id));
+
+    if (!Array.isArray(snapshot.missing_component_ids) ||
+        snapshot.missing_component_ids.slice().sort().join(",") !==
+            missingIds.slice().sort().join(",") ||
+        snapshot.component_inventory_complete !==
+            (missingIds.length === 0)) {
+        throw new Error("Inconsistent component inventory.");
+    }
+
+    return snapshot;
+}
+
+function renderLayer1(rawSnapshot) {
+    clearLayer1("Layer 1 observation response unavailable.");
+
+    const snapshot = validateLayer1(rawSnapshot);
+
+    const container = document.createDocumentFragment();
+    let presentCount = 0;
+
+    for (const formation of ["primary", "secondary"]) {
+        const formationCard = layer1Element(
+            "article", undefined, `l1-formation ${formation}`
+        );
+
+        formationCard.appendChild(layer1Element(
+            "h3",
+            formation === "primary"
+                ? "Chakravyuham — Primary"
+                : "Chakrashakata — Secondary"
+        ));
+
+        const components = snapshot.components.filter(
+            item => item.formation === formation
+        );
+
+        for (const expectedId of layer1ExpectedIds().filter(
+            id => id.startsWith(`L1-${formation.toUpperCase()}-`)
+        )) {
+            const component = components.find(
+                item => item.component_id === expectedId
+            );
+
+            const card = layer1Element(
+                "article", undefined, "l1-component"
+            );
+
+            card.appendChild(layer1Element("strong", expectedId));
+
+            if (!component) {
+                card.appendChild(layer1Element(
+                    "p", "Component inventory unavailable."
+                ));
+
+                formationCard.appendChild(card);
+                continue;
+            }
+
+            card.appendChild(layer1Element(
+                "p",
+                `Current role: ${component.role.toUpperCase()} | ` +
+                `Generation: ${component.component_generation}`
+            ));
+
+            if (component.observations === null) {
+                card.appendChild(layer1Element(
+                    "p", "Observation source unavailable."
+                ));
+
+                formationCard.appendChild(card);
+                continue;
+            }
+
+            const observation = component.observations;
+
+            for (const domainName of LAYER1_DOMAINS) {
+                const domain = observation.domains.find(
+                    item => item.domain === domainName
+                );
+
+                const row = layer1Element(
+                    "div", undefined, "l1-domain"
+                );
+
+                row.appendChild(layer1Element(
+                    "span", domainName
+                ));
+
+                const value = layer1Element(
+                    "div", undefined, "l1-domain-value"
+                );
+
+                let state = domain.state;
+
+                if (domain.present) {
+                    presentCount += 1;
+
+                    const age = Date.now() -
+                        Date.parse(domain.observed_at);
+
+                    if (age >
+                        observation.max_age_microseconds / 1000) {
+                        state = "STALE";
+                    }
+                }
+
+                const [label, style] = LAYER1_STATES[state];
+
+                value.appendChild(layer1Element(
+                    "span",
+                    domain.present ? label : "No observation",
+                    style
+                ));
+
+                if (domain.present) {
+                    value.appendChild(layer1Element(
+                        "small",
+                        domain.origin === "SYNTHETIC"
+                            ? "Synthetic evidence · Unauthenticated"
+                            : "Supplied evidence · Unauthenticated"
+                    ));
+
+                    value.appendChild(layer1Element(
+                        "small", domain.observed_at
+                    ));
+                } else {
+                    value.appendChild(layer1Element(
+                        "small", "Indeterminate"
+                    ));
+                }
+
+                row.appendChild(value);
+                card.appendChild(row);
+            }
+
+            formationCard.appendChild(card);
+        }
+
+        container.appendChild(formationCard);
+    }
+
+    const labels = {
+        available: "Advisory collection available — not operational verification.",
+        partial: "Partial Layer 1 collection — some sources unavailable.",
+        unavailable: "Layer 1 collection unavailable.",
+        not_configured: "Observation provider not configured. No live evidence established."
+    };
+
+    $("layer1Formations").replaceChildren(container);
+
+    $("layer1Components").textContent =
+        String(snapshot.observed_components);
+
+    $("layer1Observations").textContent =
+        String(presentCount);
+
+    $("layer1Authenticated").textContent = "0";
+
+    $("layer1Status").textContent =
+        labels[snapshot.status] +
+        ` Collected: ${snapshot.collected_at}`;
+}
+
 function clearProtectedMonitoring(message) {
     for (const id of [
         "availableSources",
@@ -2539,6 +3108,7 @@ function clearProtectedMonitoring(message) {
     $("systemStatus").textContent = "unavailable";
 
     clearACRR(message);
+    clearLayer1(message);
 }
 
 let dashboardRefreshInProgress = false;
@@ -2585,7 +3155,8 @@ async function collectDashboardSnapshot() {
         ["cadr", renderCADR],
         ["events", renderEvents],
         ["audit", renderAudit],
-        ["acrr", renderACRR]
+        ["acrr", renderACRR],
+        ["layer1", renderLayer1]
     ];
 
     const collectionKey = monitoringApiKey;
@@ -2683,6 +3254,8 @@ async function collectDashboardSnapshot() {
             } catch {
                 if (name === "acrr") {
                     clearACRR("Invalid ACRR monitoring response.");
+                } else if (name === "layer1") {
+                    clearLayer1("Invalid Layer 1 monitoring response.");
                 }
                 failures.push(`${name}: rendering failed`);
             }
@@ -2691,6 +3264,8 @@ async function collectDashboardSnapshot() {
 
             if (name === "acrr") {
                 clearACRR("ACRR endpoint unavailable.");
+            } else if (name === "layer1") {
+                clearLayer1("Layer 1 endpoint unavailable.");
             }
 
             if (name === "health") {

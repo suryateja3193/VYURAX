@@ -191,3 +191,15 @@ def monitoring_acrr(
         content=service.get_acrr(),
         headers=MONITORING_SECURITY_HEADERS,
     )
+
+
+@router.get("/layer1")
+def monitoring_layer1(
+    service: MonitoringService = Depends(get_monitoring_service),
+):
+    """Return read-only Layer 1 advisory observations."""
+
+    return JSONResponse(
+        content=service.get_layer1(),
+        headers=MONITORING_SECURITY_HEADERS,
+    )

@@ -9,6 +9,9 @@ from backend.app.core.acrr_monitoring import (
 )
 
 
+from backend.app.core.layer1_monitoring import Layer1MonitoringReader
+
+
 class MonitoringService:
     """
     Collect operational monitoring data from existing VYURAX components.
@@ -35,6 +38,7 @@ class MonitoringService:
         firewall_audit_store=None,
         *,
         acrr_reader=None,
+        layer1_observation_provider=None,
     ):
         self._require_methods(
             "component_manager",
@@ -76,6 +80,11 @@ class MonitoringService:
             )
 
         self._acrr_reader = acrr_reader
+
+        self._layer1_reader = Layer1MonitoringReader(
+            component_manager,
+            observation_provider=layer1_observation_provider,
+        )
 
     @staticmethod
     def _require_methods(
@@ -534,3 +543,8 @@ class MonitoringService:
                 )
             },
         }
+
+    def get_layer1(self) -> dict:
+        """Return read-only Layer 1 advisory observations."""
+
+        return self._layer1_reader.snapshot()
