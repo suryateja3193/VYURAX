@@ -1,0 +1,280 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport"
+      content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<title>VYURAX | Live Recovery Demonstration</title>
+<style>
+:root {
+    color-scheme: dark;
+    --bg: #070b14;
+    --panel: #101c2e;
+    --border: #243b53;
+    --text: #e7eff8;
+    --muted: #a9b9ce;
+    --cyan: #22d3ee;
+    --green: #34d399;
+    --red: #f87171;
+    --amber: #fbbf24;
+}
+* { box-sizing: border-box; }
+body {
+    margin: 0;
+    font: 15px/1.5 system-ui, sans-serif;
+    color: var(--text);
+    background: var(--bg);
+}
+main {
+    width: min(1420px, 100%);
+    margin: auto;
+    padding: 24px;
+}
+header, section {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 20px;
+    margin-bottom: 18px;
+}
+h1, h2, h3 { margin: 0 0 12px; }
+h1 { color: var(--cyan); letter-spacing: 2px; }
+h2 { font-size: 20px; }
+p { margin: 8px 0; }
+.muted { color: var(--muted); }
+.warning { color: var(--amber); }
+.success { color: var(--green); }
+.danger { color: var(--red); }
+.grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0,1fr));
+    gap: 14px;
+}
+.control-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0,1fr));
+    gap: 14px;
+}
+.tile {
+    background: #142238;
+    border: 1px solid var(--border);
+    padding: 14px;
+    border-radius: 9px;
+    overflow-wrap: anywhere;
+}
+.metric {
+    color: var(--cyan);
+    font-size: 30px;
+    font-weight: 700;
+}
+label { display: block; margin-bottom: 6px; }
+input, select, button {
+    font: inherit;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 11px;
+}
+input, select {
+    width: 100%;
+    background: #080f1e;
+    color: var(--text);
+}
+button {
+    background: #155e75;
+    color: white;
+    cursor: pointer;
+    font-weight: 650;
+}
+button:disabled {
+    opacity: .5;
+    cursor: not-allowed;
+}
+button:focus-visible, select:focus-visible,
+input:focus-visible {
+    outline: 3px solid var(--cyan);
+    outline-offset: 3px;
+}
+.actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+    margin-top: 14px;
+}
+.table-wrap { overflow-x: auto; }
+table {
+    width: 100%;
+    border-collapse: collapse;
+    white-space: nowrap;
+}
+th, td {
+    padding: 10px;
+    border-bottom: 1px solid var(--border);
+    text-align: left;
+}
+th { color: var(--muted); }
+pre {
+    overflow: auto;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+#result-summary p { overflow-wrap: anywhere; }
+@media (max-width: 760px) {
+    main { padding: 12px; }
+    header, section { padding: 14px; }
+    .grid, .control-grid {
+        grid-template-columns: 1fr;
+    }
+}
+</style>
+<script src="/demo.js" defer></script>
+</head>
+<body>
+<main>
+<header>
+    <h1>VYURAX</h1>
+    <h2>Live Automated Recovery Demonstration</h2>
+    <p class="warning">SYNTHETIC LABORATORY ONLY</p>
+    <p class="muted">
+        Real recovery-engine execution on simulated resources.
+        No operational trust restoration or actual attack execution.
+    </p>
+</header>
+
+<section>
+    <h2>Demonstration authentication</h2>
+    <label for="api-key">Independent demonstration API key</label>
+    <input id="api-key" type="password"
+           autocomplete="off" spellcheck="false">
+    <div class="actions">
+        <button id="connect">Connect</button>
+        <button id="disconnect">Disconnect</button>
+    </div>
+    <p id="connection-status" role="status"
+       aria-live="polite">Disconnected</p>
+</section>
+
+<section>
+    <h2>Defensive architecture</h2>
+    <div class="grid">
+        <div class="tile">
+            <div class="muted">Logical components</div>
+            <div class="metric" id="component-count">--</div>
+        </div>
+        <div class="tile">
+            <div class="muted">Formations</div>
+            <div class="metric" id="formation-count">--</div>
+        </div>
+        <div class="tile">
+            <div class="muted">Defense layers</div>
+            <div class="metric" id="layer-count">--</div>
+        </div>
+    </div>
+</section>
+
+<section>
+    <h2>Recovery scenario</h2>
+    <div class="control-grid">
+        <div>
+            <label for="formation">Defensive formation</label>
+            <select id="formation">
+                <option value="primary">
+                    Chakravyuham — Primary
+                </option>
+                <option value="secondary">
+                    Chakrashakata — Secondary
+                </option>
+            </select>
+        </div>
+        <div>
+            <label for="scenario">Scenario</label>
+            <select id="scenario">
+                <option value="successful_recovery">
+                    Successful laboratory recovery
+                </option>
+                <option value="verification_failure">
+                    Failed security verification
+                </option>
+                <option value="standby_unavailable">
+                    Standby unavailable
+                </option>
+                <option value="cadr_success">
+                    CADR — Successful rotation
+                </option>
+                <option value="cadr_policy_rejection">
+                    CADR — Policy rejection
+                </option>
+                <option value="cadr_health_failure">
+                    CADR — Health-check rollback
+                </option>
+            </select>
+        </div>
+    </div>
+    <div class="actions">
+        <button id="start" disabled>Simulate Compromise</button>
+        <button id="refresh" disabled>Refresh State</button>
+        <button id="reset" disabled>Reset Laboratory Session</button>
+    </div>
+    <p id="scenario-status" role="status"
+       aria-live="polite">Awaiting connection.</p>
+    <p class="muted">
+        Each session supports one scenario.
+        Reset creates a fresh isolated runtime and preserves
+        the previous session's database and evidence.
+    </p>
+</section>
+
+<section>
+    <h2>Recovery outcome</h2>
+    <div id="result-summary"
+         aria-live="polite">
+        No completed scenario.
+    </div>
+    <details>
+        <summary>Backend recovery evidence</summary>
+        <pre id="result-data"></pre>
+    </details>
+</section>
+
+<section>
+    <h2>Backend execution timeline</h2>
+    <p class="muted">
+        Actual backend-generated events, not animated predictions.
+    </p>
+    <p id="session-id" class="muted"></p>
+    <ol id="timeline" aria-live="polite"></ol>
+    <h3>Execution measurements</h3>
+    <p id="execution-time">No completed scenario.</p>
+    <details>
+        <summary>Previous sessions</summary>
+        <button id="history" disabled>Load History</button>
+        <pre id="history-data"></pre>
+    </details>
+</section>
+
+<section>
+    <h2>Component manager state</h2>
+    <p class="muted">
+        Actual durable logical component states.
+        A successful laboratory reintegration does not
+        remove operational fencing.
+    </p>
+    <div class="table-wrap">
+        <table>
+            <thead>
+                <tr>
+                    <th>Component</th>
+                    <th>Formation</th>
+                    <th>Layer</th>
+                    <th>Role</th>
+                    <th>Status</th>
+                    <th>Trust verified</th>
+                </tr>
+            </thead>
+            <tbody id="components"></tbody>
+        </table>
+    </div>
+</section>
+</main>
+</body>
+</html>
