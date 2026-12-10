@@ -40,6 +40,11 @@ from backend.app.core.layer2_runtime_contracts import (
 LAYER2_MONITORING_VERSION = 1
 MAX_REGISTRY_COMPONENTS = 128
 
+LAYER2_MONITORING_FUNCTIONS = frozenset({
+    "network_segmentation",
+    "network_segmentation_and_traffic_control",
+})
+
 FORMATION_NAMES = {
     RuntimeFormation.PRIMARY: "Chakravyuham",
     RuntimeFormation.SECONDARY: "Chakrashakata",
@@ -75,7 +80,7 @@ def _component_record(key, item):
         or type(item.formation) is not RuntimeFormation
         or item.formation.value.upper() !=
             get_component_formation(key).value
-        or item.function != "network_segmentation"
+        or item.function not in LAYER2_MONITORING_FUNCTIONS
         or type(item.role) is not ComponentRole
         or type(item.status) is not ComponentStatus
         or type(item.config_verified) is not bool
