@@ -10,6 +10,7 @@ from backend.app.core.acrr_monitoring import (
 
 
 from backend.app.core.layer1_monitoring import Layer1MonitoringReader
+from backend.app.core.layer2_monitoring import Layer2MonitoringReader
 
 
 class MonitoringService:
@@ -84,6 +85,10 @@ class MonitoringService:
         self._layer1_reader = Layer1MonitoringReader(
             component_manager,
             observation_provider=layer1_observation_provider,
+        )
+
+        self._layer2_reader = Layer2MonitoringReader(
+            component_manager,
         )
 
     @staticmethod
@@ -548,3 +553,8 @@ class MonitoringService:
         """Return read-only Layer 1 advisory observations."""
 
         return self._layer1_reader.snapshot()
+
+    def get_layer2(self) -> dict:
+        """Return read-only Layer 2 monitoring reports."""
+
+        return self._layer2_reader.snapshot()

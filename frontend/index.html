@@ -1341,6 +1341,46 @@
             }
         }
 
+
+        /* Layer 2 read-only monitoring extension */
+        #layer2-monitoring {
+            min-width: 0;
+            overflow-wrap: anywhere;
+        }
+        #layer2-monitoring .l2-grid {
+            display: grid;
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+            gap: 12px;
+            margin: 14px 0;
+        }
+        #layer2-monitoring .l2-item {
+            min-width: 0;
+            padding: 12px;
+            border: 1px solid var(--border);
+            border-radius: 8px;
+            background: rgba(8, 19, 33, 0.75);
+            overflow-wrap: anywhere;
+        }
+        #layer2-monitoring .l2-item p {
+            margin: 5px 0;
+            color: var(--muted);
+            font-size: 11px;
+        }
+        #layer2-monitoring .l2-primary {
+            border-top: 2px solid var(--cyan);
+        }
+        #layer2-monitoring .l2-secondary {
+            border-top: 2px solid var(--violet);
+        }
+        #layer2-monitoring .l2-details {
+            margin: 14px 0;
+        }
+        @media (max-width: 760px) {
+            #layer2-monitoring .l2-grid {
+                grid-template-columns: minmax(0, 1fr);
+            }
+        }
+
     </style>
 </head>
 
@@ -1366,6 +1406,7 @@
             <a class="nav-link" href="#aslfr"><span class="nav-icon">⛨</span> ASLFR Recovery</a>
             <a class="nav-link" href="#cadr"><span class="nav-icon">⤢</span> CADR Operations</a>
             <a class="nav-link" href="#layer1-monitoring"><span class="nav-icon">◈</span> Layer 1 Monitoring</a>
+            <a class="nav-link" href="#layer2-monitoring"><span class="nav-icon">◈</span> Layer 2 Monitoring</a>
             <a class="nav-link" href="#acrr"><span class="nav-icon">⛨</span> ACRR Monitoring</a>
             <a class="nav-link" href="#events"><span class="nav-icon">⌁</span> Event Monitoring</a>
             <a class="nav-link" href="#firewall-audit"><span class="nav-icon">▤</span> Firewall Audit</a>
@@ -1613,6 +1654,67 @@
                     remediation, reintegration and trust restoration are
                     not authorized by this monitoring interface.
                     Laboratory isolation is not verified.
+                </div>
+            </section>
+
+
+            <section class="panel full-width" id="layer2-monitoring"
+                     aria-labelledby="layer2-heading">
+                <div class="panel-heading">
+                    <div>
+                        <div class="eyebrow">NETWORK SEGMENTATION</div>
+                        <h2 id="layer2-heading">Layer 2 — Network Segmentation Monitoring</h2>
+                        <p>Read-only reference and runtime-reported information</p>
+                    </div>
+                    <span class="badge">ADVISORY ONLY</span>
+                </div>
+
+                <div class="snapshot-note">
+                    Best-effort, non-atomic snapshot.
+                    Runtime-reported information is not independently
+                    authenticated operational evidence.
+                </div>
+
+                <p id="layer2Status" class="muted" role="status"
+                   aria-live="polite">Awaiting authenticated collection.</p>
+
+                <div class="metrics-grid">
+                    <div class="metric-card">
+                        <div class="metric-label">Reported components</div>
+                        <div class="metric-value" id="layer2Components">—</div>
+                    </div>
+                    <div class="metric-card">
+                        <div class="metric-label">Reference zones</div>
+                        <div class="metric-value" id="layer2Zones">—</div>
+                    </div>
+                    <div class="metric-card">
+                        <div class="metric-label">Default-deny references</div>
+                        <div class="metric-value" id="layer2Deny">—</div>
+                    </div>
+                    <div class="metric-card">
+                        <div class="metric-label">Verified live capabilities</div>
+                        <div class="metric-value" id="layer2Verified">—</div>
+                    </div>
+                </div>
+
+                <h3>Defensive formations</h3>
+                <div id="layer2Formations" class="l2-grid"></div>
+
+                <h3>Monitoring capabilities</h3>
+                <div id="layer2Capabilities" class="l2-grid"></div>
+
+                <h3>Reference security zones</h3>
+                <div id="layer2ZoneDetails" class="l2-grid"></div>
+
+                <h3>Defensive mechanism boundaries</h3>
+                <div id="layer2Mechanisms" class="l2-grid"></div>
+
+                <div class="operational-note">
+                    <strong>Execution boundary — DENY:</strong>
+                    Live segmentation and operational readiness are unverified.
+                    Automatic failover, rotation, remediation, firewall
+                    mutation, quarantine release and trust restoration
+                    are not authorized.
                 </div>
             </section>
 
@@ -3070,6 +3172,303 @@ function renderLayer1(rawSnapshot) {
         ` Collected: ${snapshot.collected_at}`;
 }
 
+
+const LAYER2_CAPABILITIES = [
+    "COMPONENT_INVENTORY", "FORMATION_STATUS",
+    "NETWORK_SEGMENTATION", "SECURITY_POLICY",
+    "SECURITY_TELEMETRY", "SECURITY_EVENTS",
+    "ASLFR", "CADR", "ACRR"
+];
+
+const LAYER2_AUTHORITY_FIELDS = [
+    "operational_execution_authorized",
+    "operational_evidence_authenticated",
+    "operational_readiness_verified",
+    "live_runtime_verified",
+    "live_segmentation_verified",
+    "production_readiness_established",
+    "automatic_failover_authorized",
+    "automatic_rotation_authorized",
+    "automatic_remediation_authorized",
+    "quarantine_release_authorized",
+    "trust_restoration_authorized",
+    "firewall_mutation_authorized",
+    "independent_evidence_validation",
+    "telemetry_live_verified",
+    "event_delivery_live_verified"
+];
+
+function clearLayer2(message) {
+    for (const id of [
+        "layer2Components", "layer2Zones",
+        "layer2Deny", "layer2Verified"
+    ]) {
+        $(id).textContent = "—";
+    }
+
+    for (const id of [
+        "layer2Formations", "layer2Capabilities",
+        "layer2ZoneDetails", "layer2Mechanisms"
+    ]) {
+        $(id).replaceChildren();
+    }
+
+    $("layer2Status").textContent = message;
+}
+
+function layer2Text(value) {
+    if (typeof value !== "string") {
+        return "Unknown";
+    }
+
+    return value.slice(0, 160);
+}
+
+function layer2Item(parent, title, lines, extraClass = "") {
+    const card = document.createElement("div");
+    card.className = "l2-item" + (extraClass ? " " + extraClass : "");
+
+    const heading = document.createElement("strong");
+    heading.textContent = layer2Text(title);
+    card.appendChild(heading);
+
+    for (const text of lines) {
+        const element = document.createElement("p");
+        element.textContent = layer2Text(text);
+        card.appendChild(element);
+    }
+
+    parent.appendChild(card);
+    return card;
+}
+
+function layer2Count(value, maximum) {
+    return Number.isInteger(value) &&
+        value >= 0 && value <= maximum;
+}
+
+function renderLayer2(snapshot) {
+    clearLayer2("Layer 2 monitoring response unavailable.");
+
+    const invalid = () => {
+        clearLayer2("Invalid Layer 2 monitoring response.");
+    };
+
+    if (!snapshot || typeof snapshot !== "object" ||
+        snapshot.schema_version !== 1 ||
+        snapshot.layer_id !== 2 ||
+        snapshot.read_only !== true ||
+        snapshot.reference_decision !== "DENY" ||
+        snapshot.human_review_required !== true ||
+        snapshot.snapshot_atomic !== false ||
+        snapshot.verified_live_capabilities !== 0 ||
+        snapshot.reference_comparison_scope !==
+            "LOCAL_SELF_CONSISTENCY_ONLY" ||
+        LAYER2_AUTHORITY_FIELDS.some(
+            field => snapshot[field] !== false
+        )) {
+        invalid();
+        return;
+    }
+
+    const collected = Date.parse(snapshot.collected_at);
+    const age = Date.now() - collected;
+
+    if (!Number.isFinite(collected) || age < -5000 ||
+        age >= 300000) {
+        clearLayer2("Stale or invalid Layer 2 snapshot.");
+        return;
+    }
+
+    const inventory = snapshot.component_inventory;
+    const topology = snapshot.segmentation;
+    const formations = snapshot.formations;
+    const capabilities = snapshot.capabilities;
+    const mechanisms = snapshot.defensive_mechanisms;
+
+    if (!inventory || !topology || !mechanisms ||
+        inventory.operational_health_verified !== false ||
+        topology.live_topology_verified !== false ||
+        topology.live_policy_verified !== false ||
+        topology.live_segmentation_verified !== false ||
+        topology.operational_allow_rules_verified !== false ||
+        !Array.isArray(inventory.components) ||
+        inventory.expected_count !== 4 ||
+        !layer2Count(inventory.reported_count, 4) ||
+        inventory.components.length !== inventory.reported_count ||
+        !Array.isArray(formations) || formations.length !== 2 ||
+        !Array.isArray(capabilities) || capabilities.length !== 9 ||
+        !Array.isArray(topology.zones) ||
+        !layer2Count(topology.zone_count, 12) ||
+        topology.zones.length !== topology.zone_count ||
+        !layer2Count(topology.directed_policy_count, 144) ||
+        !layer2Count(topology.default_deny_count, 144) ||
+        topology.default_deny_count >
+            topology.directed_policy_count) {
+        invalid();
+        return;
+    }
+
+    const identities = new Set();
+
+    for (const item of inventory.components) {
+        if (!item || typeof item.component_id !== "string" ||
+            !/^L2-(PRIMARY|SECONDARY)-(ACTIVE|STANDBY)$/.test(
+                item.component_id
+            ) ||
+            identities.has(item.component_id) ||
+            item.layer_id !== 2 ||
+            item.live_security_verified !== false ||
+            !["primary", "secondary"].includes(item.formation) ||
+            !item.component_id.startsWith(
+                "L2-" + item.formation.toUpperCase() + "-"
+            ) ||
+            !["active", "standby"].includes(item.role) ||
+            !Number.isSafeInteger(item.component_generation) ||
+            item.component_generation < 0) {
+            invalid();
+            return;
+        }
+        identities.add(item.component_id);
+    }
+
+    const formationNames = new Set();
+
+    for (const item of formations) {
+        if (!item ||
+            !["primary", "secondary"].includes(item.formation) ||
+            formationNames.has(item.formation) ||
+            item.operational_readiness_verified !== false) {
+            invalid();
+            return;
+        }
+        formationNames.add(item.formation);
+    }
+
+    const seen = new Set();
+    const allowedStates = [
+        "REFERENCE_REVIEWABLE", "RUNTIME_REPORTED",
+        "UNAVAILABLE", "INDETERMINATE", "MISSING",
+        "STALE", "CONFLICTING", "REJECTED"
+    ];
+
+    for (const item of capabilities) {
+        if (!item ||
+            !LAYER2_CAPABILITIES.includes(item.capability) ||
+            seen.has(item.capability) ||
+            !allowedStates.includes(item.state) ||
+            item.operational_execution_authorized !== false ||
+            item.operational_evidence_authenticated !== false) {
+            invalid();
+            return;
+        }
+        seen.add(item.capability);
+    }
+
+    for (const name of ["ASLFR", "CADR", "ACRR"]) {
+        const item = mechanisms[name];
+
+        if (!item ||
+            item.implementation !== "OFFLINE_REFERENCE" ||
+            item.runtime_operation_state !== "NOT_ESTABLISHED" ||
+            item.live_operation_verified !== false ||
+            item.operational_execution_authorized !== false) {
+            invalid();
+            return;
+        }
+    }
+
+    const zoneIds = new Set();
+
+    for (const zone of topology.zones) {
+        if (!zone ||
+            typeof zone.zone_id !== "string" ||
+            !/^L2-(PRIMARY|SECONDARY)-Z0[1-6]$/.test(zone.zone_id) ||
+            zoneIds.has(zone.zone_id) ||
+            !["primary", "secondary"].includes(zone.formation) ||
+            !zone.zone_id.startsWith(
+                "L2-" + zone.formation.toUpperCase() + "-"
+            )) {
+            invalid();
+            return;
+        }
+        zoneIds.add(zone.zone_id);
+    }
+
+    $("layer2Components").textContent =
+        String(inventory.reported_count) + " / 4";
+    $("layer2Zones").textContent = String(topology.zone_count);
+    $("layer2Deny").textContent = String(topology.default_deny_count);
+    $("layer2Verified").textContent = "0";
+
+    for (const formation of formations) {
+        const name = formation.formation === "primary"
+            ? "Chakravyuham" : "Chakrashakata";
+
+        const card = layer2Item(
+            $("layer2Formations"),
+            name,
+            [
+                "State: " + layer2Text(formation.state),
+                "Operational readiness: Unverified"
+            ],
+            "l2-" + formation.formation
+        );
+
+        for (const item of inventory.components) {
+            if (item.formation !== formation.formation) {
+                continue;
+            }
+
+            layer2Item(card, item.component_id, [
+                "Current role: " + layer2Text(item.role),
+                "Reported status: " + layer2Text(item.status),
+                "Generation: " + String(item.component_generation),
+                "Live security: Unverified"
+            ]);
+        }
+    }
+
+    for (const item of capabilities) {
+        layer2Item(
+            $("layer2Capabilities"), item.capability,
+            [
+                "State: " + layer2Text(item.state),
+                "Evidence authenticated: No"
+            ]
+        );
+    }
+
+    for (const zone of topology.zones) {
+        layer2Item(
+            $("layer2ZoneDetails"), zone.zone_id,
+            [
+                layer2Text(zone.name),
+                "Restriction: " + layer2Text(zone.restriction),
+                "Offline reference only"
+            ]
+        );
+    }
+
+    for (const name of ["ASLFR", "CADR", "ACRR"]) {
+        layer2Item(
+            $("layer2Mechanisms"), name,
+            [
+                "Offline reference",
+                "Runtime operation: Not established",
+                "Execution authorized: No"
+            ]
+        );
+    }
+
+    $("layer2Status").textContent =
+        "Authenticated API response received. " +
+        "Inventory: " + layer2Text(inventory.state) +
+        ". Segmentation: " + layer2Text(topology.state) +
+        ". Live operational evidence remains unverified.";
+}
+
+
 function clearProtectedMonitoring(message) {
     for (const id of [
         "availableSources",
@@ -3109,6 +3508,7 @@ function clearProtectedMonitoring(message) {
 
     clearACRR(message);
     clearLayer1(message);
+    clearLayer2(message);
 }
 
 let dashboardRefreshInProgress = false;
@@ -3156,7 +3556,8 @@ async function collectDashboardSnapshot() {
         ["events", renderEvents],
         ["audit", renderAudit],
         ["acrr", renderACRR],
-        ["layer1", renderLayer1]
+        ["layer1", renderLayer1],
+        ["layer2", renderLayer2]
     ];
 
     const collectionKey = monitoringApiKey;
@@ -3256,6 +3657,8 @@ async function collectDashboardSnapshot() {
                     clearACRR("Invalid ACRR monitoring response.");
                 } else if (name === "layer1") {
                     clearLayer1("Invalid Layer 1 monitoring response.");
+                } else if (name === "layer2") {
+                    clearLayer2("Invalid Layer 2 monitoring response.");
                 }
                 failures.push(`${name}: rendering failed`);
             }
@@ -3266,6 +3669,8 @@ async function collectDashboardSnapshot() {
                 clearACRR("ACRR endpoint unavailable.");
             } else if (name === "layer1") {
                 clearLayer1("Layer 1 endpoint unavailable.");
+            } else if (name === "layer2") {
+                clearLayer2("Layer 2 endpoint unavailable.");
             }
 
             if (name === "health") {
