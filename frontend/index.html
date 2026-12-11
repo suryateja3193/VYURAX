@@ -1905,6 +1905,23 @@
        Operational execution prohibited. Human review required.</p>
 </section>
 
+<section id="layer4MonitoringPanel" class="panel"
+         aria-labelledby="layer4MonitoringHeading"
+         style="margin: 16px 0; padding: 18px; overflow-wrap: anywhere;">
+    <h2 id="layer4MonitoringHeading">Layer 4 — Endpoint and Workload Protection</h2>
+    <p>Advisory monitoring only. Live endpoint enforcement is not verified.</p>
+    <p id="layer4MonitoringStatus" role="status"
+       aria-live="polite">Awaiting authenticated collection.</p>
+    <h3>Reported component inventory</h3>
+    <div id="layer4ComponentRows"></div>
+    <h3>Endpoint and workload reference capabilities</h3>
+    <div id="layer4CapabilityRows"></div>
+    <h3>Endpoint security, threat and recovery assessments</h3>
+    <div id="layer4AssessmentRows"></div>
+    <p>Verified live capabilities: 0.
+       Operational execution prohibited. Human review required.</p>
+</section>
+
 </main>
     </div>
 </div>
@@ -3702,8 +3719,224 @@ function renderLayer3(data) {
 
 // END LAYER3 MONITORING
 
+// BEGIN LAYER4 MONITORING
+
+function clearLayer4Monitoring(message) {
+    $("layer4MonitoringStatus").textContent = message;
+
+    for (const id of [
+        "layer4ComponentRows",
+        "layer4CapabilityRows",
+        "layer4AssessmentRows"
+    ]) {
+        $(id).replaceChildren();
+    }
+}
+
+function renderLayer4(data) {
+    clearLayer4Monitoring("Invalid or unavailable Layer 4 snapshot.");
+
+    const states = new Set([
+        "OFFLINE_REFERENCE", "RUNTIME_REPORTED",
+        "UNKNOWN", "UNAVAILABLE", "STALE",
+        "CONFLICTING", "PARTIAL"
+    ]);
+
+    const domains = new Set(["TELEMETRY", "PROCESS", "FILE_INTEGRITY", "WORKLOAD_ISOLATION", "ENDPOINT_POLICY", "SECURITY_EVENTS", "ENDPOINT_THREATS", "ASLFR", "CADR", "ACRR"]);
+    const outcomes = {"TELEMETRY": ["REFERENCE_NORMALIZED", "NO_OBSERVATIONS", "SOURCE_UNKNOWN", "SOURCE_UNAVAILABLE", "REJECTED"], "PROCESS": ["REFERENCE_VALIDATED", "UNKNOWN", "UNAVAILABLE", "REJECTED"], "FILE_INTEGRITY": ["REFERENCE_COMPARED", "UNKNOWN", "UNAVAILABLE", "REJECTED"], "WORKLOAD_ISOLATION": ["REVIEWABLE_REFERENCE", "DENIED_REFERENCE", "UNKNOWN", "UNAVAILABLE", "REJECTED"], "ENDPOINT_POLICY": ["REVIEWABLE_REFERENCE", "DENIED_REFERENCE", "UNKNOWN", "UNAVAILABLE", "REJECTED"], "SECURITY_EVENTS": ["REFERENCE_ACCEPTED", "UNKNOWN", "UNAVAILABLE", "REJECTED"], "ENDPOINT_THREATS": ["INDICATORS_PRESENT", "NO_RECOGNIZED_INDICATORS", "UNKNOWN", "UNAVAILABLE", "REJECTED"], "ASLFR": ["REVIEWABLE_REFERENCE", "REJECTED", "UNKNOWN", "UNAVAILABLE"], "CADR": ["REVIEWABLE_REFERENCE", "REJECTED", "UNKNOWN", "UNAVAILABLE"], "ACRR": ["REVIEWABLE_REFERENCE", "NON_PREPARED_REFERENCE", "RECONCILIATION_REQUIRED", "TERMINAL_REFERENCE", "REJECTED", "UNKNOWN", "UNAVAILABLE"]};
+
+    const capabilities = new Set(["ASSET_INVENTORY", "TELEMETRY", "PROCESS", "FILE_INTEGRITY", "WORKLOAD_ISOLATION", "ENDPOINT_POLICY", "SECURITY_EVENTS", "ENDPOINT_THREATS", "ASLFR", "CADR", "ACRR"]);
+
+    const restricted = [
+        "operational_evidence_authenticated",
+        "live_endpoint_enforcement_verified",
+        "operational_execution_authorized",
+        "operationally_authorized",
+        "automatic_recovery_authorized",
+        "automatic_rotation_authorized",
+        "automatic_remediation_authorized",
+        "host_quarantine_authorized",
+        "process_termination_authorized",
+        "filesystem_mutation_authorized",
+        "workload_isolation_authorized",
+        "trust_restoration_authorized",
+        "production_readiness_established",
+        "endpoint_agent_configured"
+    ];
+
+    if (
+        !data ||
+        data.schema_version !== 1 ||
+        data.layer_id !== 4 ||
+        data.classification !== "LAYER4_ADVISORY_MONITORING" ||
+        data.read_only !== true ||
+        data.reference_only !== true ||
+        data.snapshot_atomic !== false ||
+        data.human_review_required !== true ||
+        data.verified_live_capabilities !== 0 ||
+        typeof data.reference_provider_configured !== "boolean" ||
+        restricted.some(name => data[name] !== false)
+    ) {
+        throw new Error("Invalid Layer 4 monitoring boundary");
+    }
+
+    const collected = Date.parse(data.collected_at);
+    const age = Date.now() - collected;
+
+    if (!Number.isFinite(age) || age < -5000 || age >= 300000) {
+        clearLayer4Monitoring("Stale or invalid Layer 4 snapshot.");
+        throw new Error("Layer 4 snapshot freshness mismatch");
+    }
+
+    const inventory = data.component_inventory;
+
+    if (
+        !inventory ||
+        !states.has(inventory.state) ||
+        inventory.expected_count !== 4 ||
+        inventory.operational_health_verified !== false ||
+        inventory.evidence_freshness_verified !== false ||
+        !Array.isArray(inventory.components) ||
+        inventory.components.length > 4 ||
+        inventory.reported_count !== inventory.components.length ||
+        !Array.isArray(data.reference_capabilities) ||
+        data.reference_capabilities.length !== 11 ||
+        !Array.isArray(data.assessments) ||
+        data.assessments.length !== 10
+    ) {
+        throw new Error("Invalid Layer 4 monitoring inventory");
+    }
+
+    const componentIds = new Set();
+    const capabilityIds = new Set();
+    const assessmentIds = new Set();
+
+    const componentLines = [];
+    const capabilityLines = [];
+    const assessmentLines = [];
+
+    for (const item of inventory.components) {
+        if (
+            !item ||
+            typeof item.component_id !== "string" ||
+            !/^L4-(PRIMARY|SECONDARY)-(ACTIVE|STANDBY)$/.test(
+                item.component_id
+            ) ||
+            componentIds.has(item.component_id) ||
+            !["primary", "secondary"].includes(item.formation) ||
+            !["active", "standby"].includes(item.role) ||
+            !["healthy", "degraded", "unavailable",
+               "compromised", "fenced"].includes(
+                item.reported_status
+            ) ||
+            item.operational_health_verified !== false
+        ) {
+            throw new Error("Invalid Layer 4 component report");
+        }
+
+        componentIds.add(item.component_id);
+
+        componentLines.push(
+            `${item.component_id} | ${item.role} | ` +
+            `${item.reported_status} | Runtime report only`
+        );
+    }
+
+    for (const item of data.reference_capabilities) {
+        if (
+            !item ||
+            !capabilities.has(item.domain) ||
+            capabilityIds.has(item.domain) ||
+            item.implementation_scope !== "OFFLINE_REFERENCE" ||
+            item.current_observation !== "UNKNOWN"
+        ) {
+            throw new Error("Invalid Layer 4 capability reference");
+        }
+
+        capabilityIds.add(item.domain);
+
+        capabilityLines.push(
+            `${item.domain} | Offline reference | Observation unknown`
+        );
+    }
+
+    for (const item of data.assessments) {
+        if (
+            !item ||
+            !domains.has(item.domain) ||
+            assessmentIds.has(item.domain) ||
+            !["OFFLINE_REFERENCE", "UNKNOWN", "UNAVAILABLE", "STALE", "CONFLICTING"].includes(item.state) ||
+            item.operational_evidence_authenticated !== false ||
+            item.operational_execution_authorized !== false
+        ) {
+            throw new Error("Invalid Layer 4 assessment");
+        }
+
+        assessmentIds.add(item.domain);
+
+        if (item.state !== "OFFLINE_REFERENCE" && (item.reported_outcome !== null || item.assessed_at !== null)) {
+            throw new Error("Unexpected assessment details");
+        }
+        let state = item.state;
+        let outcome = "";
+
+        if (state === "OFFLINE_REFERENCE") {
+            const assessed = Date.parse(item.assessed_at);
+            const referenceAge = Date.now() - assessed;
+
+            if (
+                !Number.isFinite(referenceAge) ||
+                referenceAge < -5000
+            ) {
+                state = "CONFLICTING";
+            } else if (referenceAge >= 300000) {
+                state = "STALE";
+            } else if (
+                typeof item.reported_outcome === "string" &&
+                outcomes[item.domain].includes(item.reported_outcome)
+            ) {
+                outcome = ` | ${item.reported_outcome}`;
+            } else {
+                throw new Error("Invalid assessment outcome");
+            }
+        }
+
+        assessmentLines.push(
+            `${item.domain} | ${state}${outcome}`
+        );
+    }
+
+    function appendLines(id, lines) {
+        const container = $(id);
+
+        for (const line of lines) {
+            const element = document.createElement("p");
+            element.textContent = line;
+            container.appendChild(element);
+        }
+    }
+
+    appendLines(
+        "layer4ComponentRows",
+        componentLines.length
+            ? componentLines
+            : ["No valid component observations."]
+    );
+
+    appendLines("layer4CapabilityRows", capabilityLines);
+    appendLines("layer4AssessmentRows", assessmentLines);
+
+    $("layer4MonitoringStatus").textContent =
+        `Component reports: ${inventory.reported_count}/4 | ` +
+        `${inventory.state} | Verified live capabilities: 0`;
+}
+
+// END LAYER4 MONITORING
+
+
 function clearProtectedMonitoring(message) {
     clearLayer3Monitoring(message);
+    clearLayer4Monitoring(message);
     for (const id of [
         "availableSources",
         "componentTotal",
@@ -3792,7 +4025,8 @@ async function collectDashboardSnapshot() {
         ["acrr", renderACRR],
         ["layer1", renderLayer1],
         ["layer2", renderLayer2],
-        ["layer3", renderLayer3]
+        ["layer3", renderLayer3],
+        ["layer4", renderLayer4]
     ];
 
     const collectionKey = monitoringApiKey;

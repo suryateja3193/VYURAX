@@ -226,3 +226,11 @@ def monitoring_layer3(
         content=service.get_layer3(),
         headers=MONITORING_SECURITY_HEADERS,
     )
+
+
+@router.get("/layer4")
+def monitoring_layer4(
+    service: MonitoringService = Depends(get_monitoring_service),
+):
+    """Return read-only Layer 4 advisory observations."""
+    return JSONResponse(content=service.get_layer4(), headers=MONITORING_SECURITY_HEADERS)

@@ -12,6 +12,7 @@ from backend.app.core.acrr_monitoring import (
 from backend.app.core.layer1_monitoring import Layer1MonitoringReader
 from backend.app.core.layer2_monitoring import Layer2MonitoringReader
 from backend.app.core.layer3_monitoring import Layer3MonitoringReader
+from backend.app.core.layer4_monitoring import Layer4MonitoringReader
 
 
 class MonitoringService:
@@ -40,7 +41,7 @@ class MonitoringService:
         firewall_audit_store=None,
         *,
         acrr_reader=None,
-        layer1_observation_provider=None, layer3_reference_provider=None,
+        layer1_observation_provider=None, layer3_reference_provider=None, layer4_reference_provider=None,
     ):
         self._require_methods(
             "component_manager",
@@ -86,6 +87,11 @@ class MonitoringService:
         self._layer1_reader = Layer1MonitoringReader(
             component_manager,
             observation_provider=layer1_observation_provider,
+        )
+
+        self._layer4_reader = Layer4MonitoringReader(
+            component_manager,
+            reference_provider=layer4_reference_provider,
         )
 
         self._layer3_reader = Layer3MonitoringReader(
@@ -568,3 +574,7 @@ class MonitoringService:
     def get_layer3(self) -> dict:
         """Return read-only Layer 3 advisory monitoring."""
         return self._layer3_reader.snapshot()
+
+    def get_layer4(self) -> dict:
+        """Return read-only Layer 4 advisory monitoring."""
+        return self._layer4_reader.snapshot()
