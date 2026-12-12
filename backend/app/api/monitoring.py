@@ -250,3 +250,11 @@ def monitoring_layer6(
 ):
     """Return read-only Layer 6 advisory observations."""
     return JSONResponse(content=service.get_layer6(), headers=MONITORING_SECURITY_HEADERS)
+
+
+@router.get("/layer7")
+def monitoring_layer7(
+    service: MonitoringService = Depends(get_monitoring_service),
+):
+    """Return read-only Layer 7 advisory observations."""
+    return JSONResponse(content=service.get_layer7(), headers=MONITORING_SECURITY_HEADERS)
