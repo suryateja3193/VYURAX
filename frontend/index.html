@@ -1973,6 +1973,23 @@
        Operational execution prohibited. Human review required.</p>
 </section>
 
+<section id="layer8MonitoringPanel" class="panel"
+         aria-labelledby="layer8MonitoringHeading"
+         style="margin: 16px 0; padding: 18px; overflow-wrap: anywhere;">
+    <h2 id="layer8MonitoringHeading">Layer 8 — Critical Asset Protection</h2>
+    <p>Advisory monitoring only. Live critical asset protection is not verified.</p>
+    <p id="layer8MonitoringStatus" role="status"
+       aria-live="polite">Awaiting authenticated collection.</p>
+    <h3>Reported component inventory</h3>
+    <div id="layer8ComponentRows"></div>
+    <h3>Privileged infrastructure reference capabilities</h3>
+    <div id="layer8CapabilityRows"></div>
+    <h3>Privileged infrastructure, threat and recovery assessments</h3>
+    <div id="layer8AssessmentRows"></div>
+    <p>Verified live capabilities: 0.
+       Operational execution prohibited. Human review required.</p>
+</section>
+
 </main>
     </div>
 </div>
@@ -4634,12 +4651,231 @@ function renderLayer7(data) {
 // END LAYER7 MONITORING
 
 
+// BEGIN LAYER8 MONITORING
+
+function clearLayer8Monitoring(message) {
+    $("layer8MonitoringStatus").textContent = message;
+
+    for (const id of [
+        "layer8ComponentRows",
+        "layer8CapabilityRows",
+        "layer8AssessmentRows"
+    ]) {
+        $(id).replaceChildren();
+    }
+}
+
+function renderLayer8(data) {
+    clearLayer8Monitoring("Invalid or unavailable Layer 8 snapshot.");
+
+    const states = new Set([
+        "OFFLINE_REFERENCE", "RUNTIME_REPORTED",
+        "UNKNOWN", "UNAVAILABLE", "STALE",
+        "CONFLICTING", "PARTIAL"
+    ]);
+
+    const domains = new Set(["ASSET_INVENTORY", "ASSET_POLICY", "ASSET_INTEGRITY", "DEPENDENCY_BOUNDARY", "CONTINUITY", "BACKUP_READINESS", "SECURITY_EVENTS", "ASSET_THREATS", "ASLFR", "CADR", "ACRR"]);
+    const outcomes = {"ASSET_INVENTORY": ["INVENTORY_REPORTED"], "ASSET_POLICY": ["ADVISORY_MATCH", "DENIED", "UNKNOWN", "REJECTED"], "ASSET_INTEGRITY": ["REPORTED_MATCH", "REPORTED_DRIFT", "UNKNOWN", "REJECTED"], "DEPENDENCY_BOUNDARY": ["REFERENCE_CONSISTENT", "UNKNOWN", "CYCLE", "DENIED", "REJECTED"], "CONTINUITY": ["REPORTED_WITHIN_OBJECTIVES", "REPORTED_EXCEEDS_OBJECTIVES", "UNKNOWN", "REJECTED"], "BACKUP_READINESS": ["REVIEWABLE_REFERENCE", "REPORTED_NOT_READY", "UNKNOWN", "REJECTED"], "SECURITY_EVENTS": ["NORMALIZED_REFERENCE", "UNKNOWN", "UNAVAILABLE", "REJECTED"], "ASSET_THREATS": ["ADVISORY_INDICATORS", "NO_RECOGNIZED_INDICATORS", "UNKNOWN", "UNAVAILABLE", "REJECTED"], "ASLFR": ["REVIEWABLE_REFERENCE", "REJECTED", "UNKNOWN", "UNAVAILABLE"], "CADR": ["REVIEWABLE_REFERENCE", "REJECTED", "UNKNOWN", "UNAVAILABLE"], "ACRR": ["REVIEWABLE_REFERENCE", "NON_PREPARED_REFERENCE", "RECONCILIATION_REQUIRED", "TERMINAL_REFERENCE", "REJECTED", "UNKNOWN", "UNAVAILABLE"]};
+
+    const capabilities = new Set(["ASSET_INVENTORY", "ASSET_POLICY", "ASSET_INTEGRITY", "DEPENDENCY_BOUNDARY", "CONTINUITY", "BACKUP_READINESS", "SECURITY_EVENTS", "ASSET_THREATS", "ASLFR", "CADR", "ACRR"]);
+
+    const restricted = [
+        "operational_evidence_authenticated",
+        "live_asset_protection_verified",
+        "operational_execution_authorized",
+        "operationally_authorized",
+        "automatic_recovery_authorized",
+        "automatic_rotation_authorized",
+        "automatic_remediation_authorized",
+        "asset_access_granted",
+        "asset_policy_enforced",
+        "live_critical_asset_collection_verified",
+        "source_provenance_authenticated",
+        "trust_restoration_authorized",
+        "production_readiness_established",
+        "live_configuration_integrity_verified", "live_asset_event_collection_verified", "restoration_executed",
+        "dependency_trust_authenticated", "durable_asset_event_deduplication_established", "asset_component_binding_authenticated",
+        "asset_collector_configured", "source_freshness_verified", "backup_executed"
+    ];
+
+    if (
+        !data ||
+        data.schema_version !== 1 ||
+        data.layer_id !== 8 ||
+        data.classification !== "LAYER8_ADVISORY_MONITORING" ||
+        data.read_only !== true ||
+        data.reference_only !== true ||
+        data.snapshot_atomic !== false ||
+        data.human_review_required !== true ||
+        data.verified_live_capabilities !== 0 ||
+        typeof data.reference_provider_configured !== "boolean" ||
+        restricted.some(name => data[name] !== false)
+    ) {
+        throw new Error("Invalid Layer 8 monitoring boundary");
+    }
+
+    const collected = Date.parse(data.collected_at);
+    const age = Date.now() - collected;
+
+    if (!Number.isFinite(age) || age < -5000 || age >= 300000) {
+        clearLayer8Monitoring("Stale or invalid Layer 8 snapshot.");
+        throw new Error("Layer 8 snapshot freshness mismatch");
+    }
+
+    const inventory = data.component_inventory;
+
+    if (
+        !inventory ||
+        !states.has(inventory.state) ||
+        inventory.expected_count !== 4 ||
+        inventory.operational_health_verified !== false ||
+        inventory.evidence_freshness_verified !== false ||
+        !Array.isArray(inventory.components) ||
+        inventory.components.length > 4 ||
+        inventory.reported_count !== inventory.components.length ||
+        !Array.isArray(data.reference_capabilities) ||
+        data.reference_capabilities.length !== 11 ||
+        !Array.isArray(data.assessments) ||
+        data.assessments.length !== 11
+    ) {
+        throw new Error("Invalid Layer 8 monitoring inventory");
+    }
+
+    const componentIds = new Set();
+    const capabilityIds = new Set();
+    const assessmentIds = new Set();
+
+    const componentLines = [];
+    const capabilityLines = [];
+    const assessmentLines = [];
+
+    for (const item of inventory.components) {
+        if (
+            !item ||
+            typeof item.component_id !== "string" ||
+            !/^L8-(PRIMARY|SECONDARY)-(ACTIVE|STANDBY)$/.test(
+                item.component_id
+            ) ||
+            componentIds.has(item.component_id) ||
+            !["primary", "secondary"].includes(item.formation) ||
+            !["active", "standby"].includes(item.role) ||
+            !["healthy", "degraded", "unavailable",
+               "compromised", "fenced"].includes(
+                item.reported_status
+            ) ||
+            item.operational_health_verified !== false
+        ) {
+            throw new Error("Invalid Layer 8 component report");
+        }
+
+        componentIds.add(item.component_id);
+
+        componentLines.push(
+            `${item.component_id} | ${item.role} | ` +
+            `${item.reported_status} | Runtime report only`
+        );
+    }
+
+    for (const item of data.reference_capabilities) {
+        if (
+            !item ||
+            !capabilities.has(item.domain) ||
+            capabilityIds.has(item.domain) ||
+            item.implementation_scope !== "OFFLINE_REFERENCE" ||
+            item.current_observation !== "UNKNOWN"
+        ) {
+            throw new Error("Invalid Layer 8 capability reference");
+        }
+
+        capabilityIds.add(item.domain);
+
+        capabilityLines.push(
+            `${item.domain} | Offline reference | Observation unknown`
+        );
+    }
+
+    for (const item of data.assessments) {
+        if (
+            !item ||
+            !domains.has(item.domain) ||
+            assessmentIds.has(item.domain) ||
+            !["OFFLINE_REFERENCE", "UNKNOWN", "UNAVAILABLE", "STALE", "CONFLICTING"].includes(item.state) ||
+            item.source_freshness_verified !== false ||
+            item.operational_evidence_authenticated !== false ||
+            item.operational_execution_authorized !== false
+        ) {
+            throw new Error("Invalid Layer 8 assessment");
+        }
+
+        assessmentIds.add(item.domain);
+
+        if (item.state !== "OFFLINE_REFERENCE" && (item.reported_outcome !== null || item.assessed_at !== null)) {
+            throw new Error("Unexpected assessment details");
+        }
+        let state = item.state;
+        let outcome = "";
+
+        if (state === "OFFLINE_REFERENCE") {
+            const assessed = Date.parse(item.assessed_at);
+            const referenceAge = Date.now() - assessed;
+
+            if (
+                !Number.isFinite(referenceAge) ||
+                referenceAge < -5000
+            ) {
+                state = "CONFLICTING";
+            } else if (referenceAge >= 300000) {
+                state = "STALE";
+            } else if (
+                typeof item.reported_outcome === "string" &&
+                outcomes[item.domain].includes(item.reported_outcome)
+            ) {
+                outcome = ` | ${item.reported_outcome}`;
+            } else {
+                throw new Error("Invalid assessment outcome");
+            }
+        }
+
+        assessmentLines.push(
+            `${item.domain} | ${state}${outcome}`
+        );
+    }
+
+    function appendLines(id, lines) {
+        const container = $(id);
+
+        for (const line of lines) {
+            const element = document.createElement("p");
+            element.textContent = line;
+            container.appendChild(element);
+        }
+    }
+
+    appendLines(
+        "layer8ComponentRows",
+        componentLines.length
+            ? componentLines
+            : ["No valid component observations."]
+    );
+
+    appendLines("layer8CapabilityRows", capabilityLines);
+    appendLines("layer8AssessmentRows", assessmentLines);
+
+    $("layer8MonitoringStatus").textContent =
+        `Component reports: ${inventory.reported_count}/4 | ` +
+        `${inventory.state} | Verified live capabilities: 0`;
+}
+
+// END LAYER8 MONITORING
+
+
 function clearProtectedMonitoring(message) {
     clearLayer3Monitoring(message);
     clearLayer4Monitoring(message);
     clearLayer5Monitoring(message);
     clearLayer6Monitoring(message);
     clearLayer7Monitoring(message);
+    clearLayer8Monitoring(message);
     for (const id of [
         "availableSources",
         "componentTotal",
@@ -4732,7 +4968,8 @@ async function collectDashboardSnapshot() {
         ["layer4", renderLayer4],
         ["layer5", renderLayer5],
         ["layer6", renderLayer6],
-        ["layer7", renderLayer7]
+        ["layer7", renderLayer7],
+        ["layer8", renderLayer8]
     ];
 
     const collectionKey = monitoringApiKey;
