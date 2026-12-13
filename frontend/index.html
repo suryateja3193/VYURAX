@@ -1990,6 +1990,14 @@
        Operational execution prohibited. Human review required.</p>
 </section>
 
+<section id="aiMonitoringPanel" class="panel" aria-labelledby="aiMonitoringHeading"
+         style="margin: 16px 0; padding: 18px; overflow-wrap: anywhere;">
+    <h2 id="aiMonitoringHeading">AI-assisted security — advisory status</h2>
+    <p>Offline reference providers only. No live inference or audit ledger connection.</p>
+    <p id="aiMonitoringStatus" role="status" aria-live="polite">Awaiting authenticated collection.</p>
+    <p>Risk unknown. Human review required. Operational execution prohibited.</p>
+</section>
+
 </main>
     </div>
 </div>
@@ -4869,6 +4877,31 @@ function renderLayer8(data) {
 // END LAYER8 MONITORING
 
 
+// BEGIN AI MONITORING
+function clearAIMonitoring(message) {
+    $("aiMonitoringStatus").textContent = message;
+}
+function renderAI(data) {
+    clearAIMonitoring("Invalid or unavailable AI advisory status.");
+    const yes = ["read_only", "reference_only", "human_review_required"];
+    const no = ["provider_enabled", "runtime_inference_connected", "audit_ledger_connected",
+        "live_telemetry_connected", "human_approval_verified", "operational_execution_authorized",
+        "source_provenance_authenticated", "external_transmission_authorized",
+        "real_incident_model_validated", "production_readiness_established"];
+    const fields = ["schema_version", "classification", "default_provider_id", "default_provider_revision",
+        "default_configuration_revision", "available_reference_providers", "risk", ...yes, ...no];
+    if (!data || typeof data !== "object" || Array.isArray(data) || Object.keys(data).length !== fields.length ||
+        !fields.every(key => Object.prototype.hasOwnProperty.call(data, key)) ||
+        data.schema_version !== 1 || data.classification !== "AI_ADVISORY_MONITORING" ||
+        data.default_provider_id !== "vyurax-reference" || data.default_provider_revision !== "v1" ||
+        data.default_configuration_revision !== 1 || data.available_reference_providers !== 2 || data.risk !== "unknown" ||
+        !yes.every(key => data[key] === true) || !no.every(key => data[key] === false)) {
+        throw new Error("Invalid AI advisory status");
+    }
+    $("aiMonitoringStatus").textContent = "Provider disabled · 2 offline reference providers · No live analysis · Risk unknown";
+}
+// END AI MONITORING
+
 function clearProtectedMonitoring(message) {
     clearLayer3Monitoring(message);
     clearLayer4Monitoring(message);
@@ -4876,6 +4909,7 @@ function clearProtectedMonitoring(message) {
     clearLayer6Monitoring(message);
     clearLayer7Monitoring(message);
     clearLayer8Monitoring(message);
+    clearAIMonitoring(message);
     for (const id of [
         "availableSources",
         "componentTotal",
@@ -4969,7 +5003,8 @@ async function collectDashboardSnapshot() {
         ["layer5", renderLayer5],
         ["layer6", renderLayer6],
         ["layer7", renderLayer7],
-        ["layer8", renderLayer8]
+        ["layer8", renderLayer8],
+        ["ai", renderAI]
     ];
 
     const collectionKey = monitoringApiKey;

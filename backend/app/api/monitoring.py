@@ -266,3 +266,9 @@ def monitoring_layer8(
 ):
     """Return read-only Layer 8 advisory observations."""
     return JSONResponse(content=service.get_layer8(), headers=MONITORING_SECURITY_HEADERS)
+
+@router.get("/ai")
+def monitoring_ai():
+    """Expose only authenticated, read-only offline advisory configuration status."""
+    from backend.app.core.ai_monitoring import ai_monitoring_snapshot
+    return JSONResponse(content=ai_monitoring_snapshot(), headers=MONITORING_SECURITY_HEADERS)
