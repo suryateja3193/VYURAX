@@ -50,6 +50,28 @@ APPROVED_DIGEST = hashlib.sha256(
 ).hexdigest()
 
 
+def _fixture_utc_after_custody(custody_time, *, now=None, monotonic=None, pause=None):
+    """Wait for actual UTC to advance beyond synthetic custody; never fabricate time."""
+    from time import monotonic as monotonic_clock, sleep
+
+    if now is None:
+        now = lambda: datetime.now(timezone.utc)
+    if monotonic is None:
+        monotonic = monotonic_clock
+    if pause is None:
+        pause = sleep
+    # A small real-time separation avoids relying on adjacent clock readings.
+    floor = custody_time + timedelta(milliseconds=5)
+    deadline = monotonic() + 2.0
+    while True:
+        observed = now()
+        if observed >= floor:
+            return observed
+        if monotonic() >= deadline:
+            raise RuntimeError("Synthetic fixture UTC did not advance beyond custody.")
+        pause(0.001)
+
+
 @pytest.fixture
 def remediation_case(evidence_case):
 
@@ -63,10 +85,14 @@ def remediation_case(evidence_case):
         content=b"synthetic security event sample",
     )
 
+    custody_time = max(
+        evidence.custody[-1].occurred_at
+        for evidence in (configuration, security)
+    )
     record = replace(
         case["record"],
         state=RemediationState.EVIDENCE_PRESERVED,
-        updated_at=datetime.now(timezone.utc),
+        updated_at=_fixture_utc_after_custody(custody_time),
     )
 
     target = QuarantineResourceBinding(
@@ -1034,4 +1060,36 @@ def test_restart_does_not_establish_durable_remediation(
 
         authorize_operational_remediation(
             receipt
+        )
+
+
+def test_fixture_custody_clock_returns_observed_utc():
+    custody = datetime(2026, 1, 1, tzinfo=timezone.utc)
+    observed = custody + timedelta(milliseconds=8)
+    assert _fixture_utc_after_custody(
+        custody, now=lambda: observed, monotonic=lambda: 0.0,
+        pause=lambda _: pytest.fail("Unexpected wait"),
+    ) == observed
+
+
+def test_fixture_custody_clock_waits_for_backward_reading():
+    custody = datetime(2026, 1, 1, tzinfo=timezone.utc)
+    readings = iter((custody - timedelta(milliseconds=1),
+                     custody + timedelta(milliseconds=6)))
+    pauses = []
+    observed = _fixture_utc_after_custody(
+        custody, now=lambda: next(readings), monotonic=lambda: 0.0,
+        pause=pauses.append,
+    )
+    assert observed == custody + timedelta(milliseconds=6)
+    assert pauses == [0.001]
+
+
+def test_fixture_custody_clock_fails_if_utc_does_not_advance():
+    custody = datetime(2026, 1, 1, tzinfo=timezone.utc)
+    ticks = iter((0.0, 2.0))
+    with pytest.raises(RuntimeError, match="Synthetic fixture UTC"):
+        _fixture_utc_after_custody(
+            custody, now=lambda: custody, monotonic=lambda: next(ticks),
+            pause=lambda _: pytest.fail("Unexpected wait after timeout"),
         )
