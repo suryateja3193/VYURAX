@@ -1,0 +1,27 @@
+{
+  "archive_removal_authorized": false,
+  "capacity_expansion_authorized": false,
+  "cleanup_threshold_is_execution_gate": false,
+  "cleanup_threshold_percent": 70,
+  "cleanup_trigger_only": true,
+  "forecast_scope": "Planning estimate from three accepted rounded closure observations; future growth and actual free space must be measured",
+  "historical_phase8_step24_final_used_gib": 81.975,
+  "mandatory_major_step_cleanup": true,
+  "minimum_available_bytes": 10737418240,
+  "one_major_step_per_command": true,
+  "phase9_step1_final_used_gib": 82.287,
+  "phase9_step1_reclaimed_gib": 1.648,
+  "phase9_step2_final_used_gib": 82.599,
+  "phase9_step3_final_used_gib": 82.912,
+  "protection": [
+    "accepted source and tests",
+    "runtime databases",
+    "protected evidence and fingerprints",
+    "unique logs and failed regression trees",
+    "credentials",
+    "necessary backups",
+    "historical workspaces"
+  ],
+  "schema_version": 2,
+  "tmp_minimum_available_bytes": 67108864
+}
