@@ -1,0 +1,201 @@
+{
+  "assessment_method": "qualitative impact prioritization; likelihood and residual risk not measured",
+  "risks": [
+    {
+      "asset": "Event ingestion and exchange",
+      "id": "R01",
+      "impact": "High",
+      "owner_assignment_verified": false,
+      "owner_role": "Security engineering",
+      "planned_controls": "Verify source identity, authenticated transport, freshness, deduplication and bounded ingestion",
+      "planned_steps": [
+        11
+      ],
+      "residual_risk_accepted": false,
+      "scenario": "Untrusted or replayed telemetry",
+      "status": "OPEN"
+    },
+    {
+      "asset": "Monitoring API and dashboard",
+      "id": "R02",
+      "impact": "High",
+      "owner_assignment_verified": false,
+      "owner_role": "Platform security",
+      "planned_controls": "Least privilege, authentication, authorization, deny-by-default mutation, audit",
+      "planned_steps": [
+        7,
+        8,
+        19
+      ],
+      "residual_risk_accepted": false,
+      "scenario": "Unauthorized reading or mutation",
+      "status": "OPEN"
+    },
+    {
+      "asset": "ASLFR/CADR/ACRR",
+      "id": "R03",
+      "impact": "Critical",
+      "owner_assignment_verified": false,
+      "owner_role": "Control-plane owner",
+      "planned_controls": "Generation fencing, independent authorization, bounded transitions, fail-closed recovery",
+      "planned_steps": [
+        12,
+        16,
+        20
+      ],
+      "residual_risk_accepted": false,
+      "scenario": "Stale ownership, conflicting operations or unauthorized action",
+      "status": "OPEN"
+    },
+    {
+      "asset": "Eight-layer adapters",
+      "id": "R04",
+      "impact": "Critical",
+      "owner_assignment_verified": false,
+      "owner_role": "Deployment owner",
+      "planned_controls": "Isolated targets, exact resource binding, preflight, reversible execution and emergency stop",
+      "planned_steps": [
+        12,
+        13,
+        14,
+        15,
+        16
+      ],
+      "residual_risk_accepted": false,
+      "scenario": "Unexpected host or network changes outside approved scope",
+      "status": "OPEN"
+    },
+    {
+      "asset": "SQLite and evidence",
+      "id": "R05",
+      "impact": "High",
+      "owner_assignment_verified": false,
+      "owner_role": "Data owner",
+      "planned_controls": "Integrity checks, transaction safety, backup and restore rehearsal, independent evidence review",
+      "planned_steps": [
+        9,
+        10,
+        19
+      ],
+      "residual_risk_accepted": false,
+      "scenario": "Corruption, tampering, interrupted transactions or unrecoverable backup",
+      "status": "OPEN"
+    },
+    {
+      "asset": "AI advisory pipeline",
+      "id": "R06",
+      "impact": "High",
+      "owner_assignment_verified": false,
+      "owner_role": "AI security owner",
+      "planned_controls": "Structured input, independent output validation, no direct authority, resource and failure limits",
+      "planned_steps": [
+        17,
+        18
+      ],
+      "residual_risk_accepted": false,
+      "scenario": "Malformed input, misleading ranking, prompt-like content, model compromise or unsafe output",
+      "status": "OPEN"
+    },
+    {
+      "asset": "Dependencies and release",
+      "id": "R07",
+      "impact": "High",
+      "owner_assignment_verified": false,
+      "owner_role": "Release owner",
+      "planned_controls": "Inventory/SBOM, pinned inputs, provenance, reviewed findings, release verification",
+      "planned_steps": [
+        5,
+        6
+      ],
+      "residual_risk_accepted": false,
+      "scenario": "Compromised package, unreviewed vulnerability, nonreproducible artifact",
+      "status": "OPEN"
+    },
+    {
+      "asset": "Credentials and service identity",
+      "id": "R08",
+      "impact": "Critical",
+      "owner_assignment_verified": false,
+      "owner_role": "Identity owner",
+      "planned_controls": "Least privilege, protected secret storage, revocation, scoped access, no secret logging",
+      "planned_steps": [
+        7,
+        8,
+        12
+      ],
+      "residual_risk_accepted": false,
+      "scenario": "Secret disclosure or overprivileged execution",
+      "status": "OPEN"
+    },
+    {
+      "asset": "Capacity and clock",
+      "id": "R09",
+      "impact": "High",
+      "owner_assignment_verified": false,
+      "owner_role": "Operations owner",
+      "planned_controls": "Reserve checks, safe cleanup, clock monitoring and bounded failure, no weakened timestamp validation",
+      "planned_steps": [
+        4,
+        19,
+        20
+      ],
+      "residual_risk_accepted": false,
+      "scenario": "Disk exhaustion, VM clock reversal or resource starvation",
+      "status": "OPEN"
+    },
+    {
+      "asset": "Independent assessment and pilot",
+      "id": "R10",
+      "impact": "Critical",
+      "owner_assignment_verified": false,
+      "owner_role": "Accountable release owner",
+      "planned_controls": "Independent review, verified retest, owner-approved pilot, explicit go/no-go",
+      "planned_steps": [
+        21,
+        22,
+        23,
+        24
+      ],
+      "residual_risk_accepted": false,
+      "scenario": "Unsupported production claims or unreviewed residual risk",
+      "status": "OPEN"
+    },
+    {
+      "asset": "Cross-layer data handling",
+      "id": "R11",
+      "impact": "High",
+      "owner_assignment_verified": false,
+      "owner_role": "Data protection owner",
+      "planned_controls": "Data minimization, isolation, approved destinations, protected logs and retention review",
+      "planned_steps": [
+        7,
+        11,
+        15,
+        17,
+        19
+      ],
+      "residual_risk_accepted": false,
+      "scenario": "Sensitive records leak between formations, tenants or external providers",
+      "status": "OPEN"
+    },
+    {
+      "asset": "Recovery and availability",
+      "id": "R12",
+      "impact": "High",
+      "owner_assignment_verified": false,
+      "owner_role": "Operations owner",
+      "planned_controls": "Bounded retries, isolation, rollback, fault tests, operator runbooks and measured recovery",
+      "planned_steps": [
+        16,
+        19,
+        20,
+        23
+      ],
+      "residual_risk_accepted": false,
+      "scenario": "Cascading failure or false readiness during outage",
+      "status": "OPEN"
+    }
+  ],
+  "schema_version": 1,
+  "scope": "proposed deployment threat model; no live target inspection"
+}
