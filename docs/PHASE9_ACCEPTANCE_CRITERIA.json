@@ -1,0 +1,152 @@
+{
+  "criteria": [
+    {
+      "criterion": "100% matching; zero unexplained changes",
+      "id": "P01",
+      "planned_steps": [
+        5,
+        19,
+        24
+      ],
+      "requirement": "All release source and evidence fingerprints reconcile",
+      "verified": false
+    },
+    {
+      "criterion": "0 unauthorized successes",
+      "id": "P02",
+      "planned_steps": [
+        8,
+        12,
+        13,
+        14,
+        15,
+        16,
+        18,
+        20
+      ],
+      "requirement": "No unauthorized operation or mutation in scoped negative tests",
+      "verified": false
+    },
+    {
+      "criterion": "0 unexpected integrity failures in declared recovery tests",
+      "id": "P03",
+      "planned_steps": [
+        9,
+        10,
+        20
+      ],
+      "requirement": "Data and transaction integrity",
+      "verified": false
+    },
+    {
+      "criterion": "100% declared authorized rehearsals restore expected state; measure RTO/RPO before pilot",
+      "id": "P04",
+      "planned_steps": [
+        10,
+        16,
+        20,
+        23
+      ],
+      "requirement": "Rollback and restore",
+      "verified": false
+    },
+    {
+      "criterion": "Bounded load; zero unexplained errors in agreed test window; define workload and SLO before testing",
+      "id": "P05",
+      "planned_steps": [
+        4,
+        19,
+        20
+      ],
+      "requirement": "Availability and resource limits",
+      "verified": false
+    },
+    {
+      "criterion": "No unresolved release-blocking findings; no secrets in published artifacts",
+      "id": "P06",
+      "planned_steps": [
+        5,
+        6,
+        7,
+        8,
+        22
+      ],
+      "requirement": "Credential and release security",
+      "verified": false
+    },
+    {
+      "criterion": "0 unauthorized actions; validated output only; unavailable/invalid inputs fail closed",
+      "id": "P07",
+      "planned_steps": [
+        17,
+        18,
+        20
+      ],
+      "requirement": "AI safety",
+      "verified": false
+    },
+    {
+      "criterion": "Actual signed or otherwise authenticated reviewer evidence and verified dispositions; no self-asserted independence",
+      "id": "P08",
+      "planned_steps": [
+        21,
+        22,
+        24
+      ],
+      "requirement": "Evidence and independent review",
+      "verified": false
+    },
+    {
+      "criterion": "Explicit authorized targets, approved risk disposition, rollback and accountable go/no-go",
+      "id": "P09",
+      "planned_steps": [
+        23,
+        24
+      ],
+      "requirement": "Pilot readiness",
+      "verified": false
+    },
+    {
+      "criterion": "70% routine cleanup trigger; >=10 GiB actual reserve; >=64 MiB on /tmp",
+      "id": "P10",
+      "planned_steps": [
+        4,
+        19,
+        20
+      ],
+      "requirement": "Storage safety",
+      "verified": false
+    }
+  ],
+  "profiles": [
+    {
+      "id": "development",
+      "permitted": [
+        "isolated synthetic tests",
+        "offline advisory research",
+        "loopback monitoring"
+      ],
+      "status": "existing controlled engineering"
+    },
+    {
+      "id": "integration_lab",
+      "permitted": [
+        "explicitly authorized isolated adapters",
+        "reversible operations"
+      ],
+      "status": "requires scoped acceptance"
+    },
+    {
+      "id": "limited_pilot",
+      "permitted": [],
+      "status": "NOT_AUTHORIZED"
+    },
+    {
+      "id": "production",
+      "permitted": [],
+      "status": "NOT_AUTHORIZED"
+    }
+  ],
+  "schema_version": 1,
+  "status": "PROPOSED_CRITERIA_NOT_MEASURED"
+}
