@@ -1,0 +1,5 @@
+# Phase 9 — Encrypted backup design and reference restore
+
+Production design: use a vetted authenticated-encryption implementation, unique nonces under each key, independently managed keys, authenticated metadata binding deployment and schema version, restricted storage, verified retention, and isolated restore before promotion. Reject missing keys, authentication failures, wrong deployment, corrupt snapshots and inconsistent schema. Never store encryption keys beside ciphertext or log secrets. Production RPO/RTO, key recovery and off-host retention remain to be demonstrated.
+
+The implemented reference uses SQLite's backup API twice on synthetic in-memory databases and compares deterministic typed row digests and schema/integrity checks. The digest detects mismatch against a trusted expected digest; it is not authentication or encryption. No production backup, encryption, key access or live database restore is performed. Authenticated encryption and real recovery must be verified separately before release.
