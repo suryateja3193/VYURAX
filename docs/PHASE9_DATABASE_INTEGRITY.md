@@ -1,0 +1,3 @@
+# Phase 9 — Durable database integrity and migration reference
+
+This isolated SQLite reference demonstrates explicit version transitions, transaction rollback, exact schema validation, integrity and foreign-key checks. It accepts only an in-memory main database with no attached databases for migration. It must never be applied to the existing EventStore or production database. Production migration requires a reviewed actual schema, authenticated backup and restore rehearsal, downtime/locking plan, compatibility checks, rollback and separate authorization. No production migration has been executed or certified.
