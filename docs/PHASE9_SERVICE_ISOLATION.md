@@ -1,0 +1,5 @@
+# Phase 9 — Least privilege, service identity and process isolation
+
+Add a pure reference preflight for a non-root dedicated service identity with zero effective Linux capabilities, no-new-privileges enabled, private service data directory owned by the service UID and mode 0700, no symlink, and independently verified process isolation. The reference validates reported facts; it cannot establish kernel enforcement or provenance of those facts. All checks fail closed on missing or invalid observations. No root escalation, service account creation, systemd installation, firewall changes or permissions mutation.
+
+Capture only current engineering process UID/GID, selected non-secret /proc status fields and project data directory metadata when present. This is not the production service context. A later explicitly scoped controlled deployment must validate actual systemd sandboxing or equivalent isolation, read-only source, restricted writable directories, separated privileged broker, network policy and auditable authorization. The production service stays unauthorized.
