@@ -1,0 +1,5 @@
+# Phase 9 — Secure configuration and secrets lifecycle
+
+Add a pure fail-closed preflight for development and integration-lab configuration. Database path syntax must be absolute and traversal-free. The event shared secret is hexadecimal with at least 32 bytes; a separate monitoring key has a proposed minimum of 32 printable non-space characters. These are proposed preflight constraints, not evidence of entropy or existing runtime enforcement. Only loopback bind and development or integration-lab profiles are eligible. The preflight emits reason codes and never echoes secret values. Test with synthetic values only; do not change or rotate existing credentials, inspect secret contents, source shell files or print environment values.
+
+Production configuration additionally requires filesystem containment and ownership, restricted secret injection, encrypted storage or managed secret service, authenticated rotation and revocation, external TLS termination, access review, and explicit approval. Live runtime wiring and enforcement are not performed here. No configuration acceptance authorizes a production deployment.
