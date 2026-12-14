@@ -1,0 +1,3 @@
+# Phase 9 — Controlled load, restart, fault and recovery acceptance
+
+Controlled tests exercise 1, 16 and 64 synthetic audit records, transactional rollback, close/reopen persistence, exact replay, changed replay, tampering and bounded workload size using isolated temporary SQLite files. Elapsed duration is measured within the test, not a production SLA. No load test of live EventStore, no forced power loss, live dashboard test, real traffic, live recovery operation or production fault tolerance claim. Caller must select a dedicated ledger, own transactions and roll back on failures. Operational readiness, live AI integration and independent assessment remain pending.
