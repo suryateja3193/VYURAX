@@ -1,22 +1,88 @@
-# Prototype v0.3 - Current release record
+# Changelog
 
-**Target release:** Prototype v0.3 (0.3.0)
+All notable changes to VYURAX are documented here.
 
-**Release status:** Release regression accepted; final engineering acceptance and Git synchronization remain pending.
+Historical release records describe their original engineering
+baselines. Recorded test counts must not be interpreted as
+current results without revalidation.
 
-**Classification:** Research and controlled laboratory prototype.
-Not a production-ready operational cybersecurity platform.
+## [1.0.0] - 2026-12-14
 
-**Engineering baseline:** Phase 4, through Step 15E, December 2026.
+Research Prototype v1.0 - consolidated documentation edition.
 
-The current release section below supersedes conflicting earlier
-release-status statements in the preserved historical reference.
-Historical test results and previous release identifiers remain
-valid only for their originally recorded development stages.
+### Development completion
 
-## [0.3.0] - Unreleased
+- Completed the revised nine-phase research-prototype roadmap.
+- Established the reference architecture for all eight layers.
+- Preserved both opposing logical defensive formations.
+- Maintained 32 logical active and standby components.
+- Completed the controlled layer-specific engineering scope.
+- Extended recovery, rotation and remediation coordination.
+- Completed controlled AI-security engineering foundations.
+- Completed controlled reliability and performance validation.
+- Completed final engineering reconciliation and prototype closure.
 
-Target release: Prototype v0.3.
+### Architecture and security engineering
+
+- Extended layer-specific security models and integration contracts
+  across the reference architecture.
+- Maintained durable security-event processing and persistence.
+- Preserved explicit component identity and recovery ownership.
+- Maintained constrained defensive rotation safeguards.
+- Maintained authenticated verification and approval contracts.
+- Extended authenticated read-only monitoring.
+- Established deterministic authorization boundaries for AI-assisted
+  analysis and orchestration.
+
+### Monitoring and runtime
+
+- Integrated layer-specific monitoring capabilities.
+- Extended monitoring to include AI-security status.
+- Recorded 17 authenticated monitoring endpoints.
+- Preserved the 32-component logical runtime topology.
+- Validated isolated runtime startup and restart persistence.
+- Maintained read-only dashboard operation.
+
+### Recorded validation
+
+- Revised development phases: 9/9 completed.
+- Final accepted permanent regression: 43,671 passing cases.
+- Project files verified at development closure: 687.
+- Phase 9 accepted engineering evidence items: 2,112.
+- Phase 9 major steps: 24/24 completed.
+- Phase 9 engineering gates: 144/144 passed.
+- Final accepted development commit:
+  `653e398fbb7640a1dabb61dec03946224bb6bd6f`.
+
+### Dependency and repository maintenance
+
+- Retained the recorded Kali Linux and Python 3.14.7 environment.
+- Preserved all six direct dependency version pins.
+- Preserved all 25 dependency constraints.
+- Recorded pip 26.1.2 as environment tooling.
+- Updated the repository documentation for the completed prototype.
+- Extended ignore rules for local development and generated files.
+- Preserved historical release records.
+
+### Release boundaries
+
+- Version 1.0 identifies the consolidated research-prototype
+  documentation edition.
+- Application version constants are not changed by this update.
+- No new application release tag is implied.
+- Production deployment is not authorized.
+- Operational execution authority remains disabled.
+- Outstanding production requirements remain unresolved.
+- Engineering acceptance is not independent production certification.
+
+---
+
+## Historical release records
+
+## [0.3.0] - Historical Phase 4 baseline
+
+
+Historical target release: Prototype v0.3.
 
 ### Added
 
@@ -57,17 +123,9 @@ This release remains a controlled research prototype.
 No operational sensor execution, firewall mutation, automatic
 live recovery or production-readiness authorization is granted.
 
-Release publication remains pending final engineering acceptance.
+At this historical checkpoint, release publication remained pending.
 
 ---
-
-## Previous release history
-
-The following earlier changelog content is retained for historical reference.
-
-# Changelog
-
-All notable changes to VYURAX are documented here.
 
 ## [0.2.0] - 2026-12-06
 

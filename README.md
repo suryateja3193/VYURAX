@@ -1,121 +1,88 @@
-# Prototype v0.3 - Current release record
-
-**Target release:** Prototype v0.3 (0.3.0)
-
-**Release status:** Release regression accepted; final engineering acceptance and Git synchronization remain pending.
-
-**Classification:** Research and controlled laboratory prototype.
-Not a production-ready operational cybersecurity platform.
-
-**Engineering baseline:** Phase 4, through Step 15E, December 2026.
-
-The current release section below supersedes conflicting earlier
-release-status statements in the preserved historical reference.
-Historical test results and previous release identifiers remain
-valid only for their originally recorded development stages.
-
-## Current release overview
-
-VYURAX is an adaptive, self-recovering cybersecurity defense
-architecture research prototype built around two corresponding
-eight-layer logical defensive formations.
-
-- Chakravyuham: primary formation, clockwise coordination.
-- Chakrashakata: secondary formation, anticlockwise coordination.
-- Each formation contains eight layers, each represented by
-  an active and standby logical component.
-- Same-layer and same-formation replacement, generation-aware
-  recovery ownership, constrained rotation and authenticated
-  event processing form the core architecture.
-
-### Current engineering capabilities
-
-Phase 4 adds controlled Layer 1 health and evidence processing,
-Suricata and firewall execution-boundary contracts, threat
-classification and correlation, advisory event processing,
-ASLFR/CADR/ACRR coordination safeguards, read-only monitoring
-integration and an enhanced SOC dashboard.
-
-The current application and dashboard metadata use version
-0.3.0 and Prototype v0.3 respectively.
-
-### Accepted verification baseline
-
-- Complete permanent regression: 12,811 passing cases.
-- Major Step 14 consolidated regression: 175 passing cases.
-- Repository hygiene validation: 39 passing ignore-policy probes.
-- Actual isolated runtime: 32 logical components and 10
-  authenticated monitoring endpoints.
-- Firefox responsive content widths: 1366, 1024, 768, 450
-  and 390 pixels, with the last measured inside an iframe.
-- Tested runtime restart persistence: verified.
-- Final release regression: 12,811 passing cases.
-- Final engineering acceptance and Git synchronization: pending.
-
-See the current sections in the architecture, security,
-implementation-status, deployment, testing and operations documents
-before relying on historical instructions.
-
-### Current implementation boundaries
-
-- Eight logical defensive layers are represented in two opposing
-  defensive formations with 32 logical active/standby components.
-- Layer 1 provides controlled engineering contracts for health,
-  evidence collection, sensor and firewall lifecycle validation,
-  threat processing, recovery, rotation, remediation and monitoring.
-- These contracts do not constitute authorization to execute
-  physical or operational security actions.
-- The default runtime observation provider is not configured.
-- Domain-specific assessment adapters and automatic observation
-  collection are not implemented in the default runtime.
-- Operational evidence authentication is not established.
-- Current laboratory isolation has not been revalidated.
-- Live autonomous recovery, durable operational CADR execution,
-  automatic remediation and reintegration are not established as
-  operational capabilities.
-- Layers 2 through 8 remain logical architecture rather than
-  completed operational security implementations.
-- Production readiness and production performance are not established.
-
----
-
-## Preserved earlier-release reference
-
-The following original content is retained for historical and technical reference. Earlier release identifiers, test counts and implementation-status statements describe their original baseline. Use the current release section above for current status and authorization boundaries.
-
 # VYURAX
 
 **Adaptive, Self-Recovering Cybersecurity Defense Architecture**
 
-VYURAX is a research and development cybersecurity prototype designed around coordinated defensive formations, autonomous same-layer recovery, adaptive defensive rotation, durable security-event processing, and a future direction for constrained AI-assisted security analysis and orchestration.
+VYURAX is a cybersecurity research and development prototype
+designed around coordinated defensive formations, same-layer
+failover and recovery, adaptive defensive rotation, durable
+security-event processing, controlled component remediation
+and constrained AI-assisted security analysis.
 
-**Release:** Prototype v0.2 (0.2.0)
+| Project information | Details |
+|---|---|
+| Documentation version | Research Prototype v1.0 |
+| Development period | 25 November - 14 December 2026 |
+| Development status | Revised research-prototype roadmap completed |
+| Development phases | 9/9 |
+| Defensive formations | 2 |
+| Defensive layers | 8 |
+| Logical defensive components | 32 |
+| Accepted regression tests | 43,671 |
+| Accepted project files | 687 at development closure |
+| Development platform | Kali Linux |
+| Python version | 3.14.7 |
+| Production deployment | Not authorized |
+| Operational execution authority | Disabled |
 
-**Classification:** Research and controlled laboratory prototype
+Version 1.0 identifies the completed research-prototype
+documentation edition. Existing application version constants
+and dashboard release identifiers may retain earlier values.
+This documentation update does not establish a new application
+release tag or production-readiness certification.
 
 ---
 
-## 1. Architectural Overview
+## 1. Project Objectives
 
-VYURAX uses two corresponding eight-layer defensive formations:
+VYURAX investigates an adaptive defensive architecture capable
+of coordinating security components across multiple layers
+while maintaining explicit recovery ownership, security-policy
+boundaries and durable engineering evidence.
 
-- **Chakravyuham:** Primary defensive formation, coordinated clockwise.
-- **Chakrashakata:** Secondary defensive formation, coordinated anticlockwise.
+Its principal objectives are:
 
-The formations use opposing logical coordination and independent component identities.
+- Coordinated multi-layer cybersecurity defense.
+- Same-layer and same-formation component replacement.
+- Health-aware defensive adaptation.
+- Durable recovery and remediation coordination.
+- Authenticated security-event exchange.
+- Controlled security telemetry collection and classification.
+- Read-only security monitoring and visibility.
+- AI-assisted analysis within deterministic security boundaries.
+- Human authorization for sensitive operational decisions.
 
-The architecture is based on the following principles:
+---
 
-1. Same-layer, same-formation component replacement.
-2. Durable recovery ownership and recovery-state validation.
-3. Independent primary and secondary defensive coordination.
-4. Controlled threat-event propagation between formations.
-5. Health-validated defensive rotation.
-6. Human approval and policy constraints for sensitive actions.
+## 2. Defensive Architecture
 
-The opposing rotation and autonomous same-layer replacement principle is a central architectural feature of VYURAX.
+VYURAX uses two corresponding eight-layer logical formations.
 
-## 2. Eight-Layer Defensive Architecture
+### Chakravyuham
+
+The primary defensive formation follows clockwise logical
+coordination from Layer 1 through Layer 8.
+
+### Chakrashakata
+
+The secondary defensive formation follows anticlockwise
+logical coordination from Layer 8 through Layer 1.
+
+Each formation contains eight layers, with one active and one
+standby logical component associated with each layer.
+
+The resulting reference topology contains:
+
+- 16 logical components in the primary formation.
+- 16 logical components in the secondary formation.
+- 32 logical components in total.
+- 16 active and standby component pairs.
+
+These are logical defensive components, not 32 independently
+deployed physical security appliances.
+
+---
+
+## 3. Eight-Layer Security Architecture
 
 | Layer | Security responsibility |
 |---|---|
@@ -128,186 +95,295 @@ The opposing rotation and autonomous same-layer replacement principle is a centr
 | 7 | Privileged Infrastructure Security |
 | 8 | Critical Asset Protection |
 
-Each primary layer has a corresponding secondary layer.
+All eight layers are represented in the completed controlled
+research architecture.
 
-The prototype models active and standby component roles within the two formations.
+The implemented models, policies, integration contracts,
+validation mechanisms and simulated security controls do not
+establish live operational enforcement across all eight layers.
 
-## 3. Core Security Mechanisms
+---
 
-### Autonomous Same-Layer Failover and Recovery (ASLFR)
+## 4. Core Security Mechanisms
 
-ASLFR manages component health, same-layer replacement, recovery ownership, durable recovery records, and compromised-component fencing.
+### 4.1 Autonomous Same-Layer Failover and Recovery (ASLFR)
 
-Recovery operations use explicit states and safeguards to prevent conflicting ownership.
+ASLFR provides controlled recovery mechanisms based on
+component health, replacement eligibility, ownership,
+component fencing and durable recovery-state validation.
 
-### Autonomous Component Remediation and Reintegration (ACRR)
+Recovery is constrained to the appropriate layer and formation.
+The architecture distinguishes component identity, role and
+recovery ownership.
 
-ACRR extends ASLFR with durable remediation ownership, component and
-strategy generation tracking, transactional lifecycle records,
-authenticated verification evidence and independent approval contracts.
+### 4.2 Continuous Adaptive Defensive Rotation (CADR)
 
-The controlled laboratory foundation includes simulated quarantine,
-forensic evidence preservation, remediation, independent assessment,
-reintegration validation and durable orchestration.
+CADR coordinates defensive adaptation using health validation,
+policy checks, rotation safeguards and coordination boundaries.
 
-Laboratory artifacts do not authorize operational trust restoration.
-The default runtime provides read-only ACRR monitoring, not autonomous
-execution of host remediation or reintegration.
+Controlled rotation does not authorize unrestricted changes
+to operational security infrastructure.
 
-### Continuous Adaptive Defensive Rotation (CADR)
+### 4.3 Autonomous Component Remediation and Reintegration (ACRR)
 
-CADR coordinates controlled defensive rotation using health checks, policy validation, and operational safeguards.
+ACRR extends the recovery architecture with controlled
+remediation and reintegration lifecycle mechanisms.
 
-The prototype limits rotation frequency to five rotations per formation and layer within a 60-second window.
+Its foundations include:
 
-### Durable Security Event Infrastructure
+- Durable remediation ownership.
+- Component and strategy generation tracking.
+- Transactional lifecycle records.
+- Authenticated verification evidence.
+- Independent approval contracts.
+- Laboratory quarantine and remediation models.
+- Reintegration eligibility validation.
+- Controlled orchestration and monitoring.
+
+Laboratory validation does not grant operational trust
+restoration or automatic host-remediation authority.
+
+### 4.4 Durable Security Event Infrastructure
 
 The event infrastructure provides:
 
-- Authenticated security events using HMAC-SHA256.
+- HMAC-SHA256 event authentication.
 - Event freshness validation.
 - SQLite-backed persistence.
 - Durable event delivery and acknowledgement.
 - Retry and idempotency safeguards.
-- Primary and secondary event exchange.
+- Primary and secondary formation event exchange.
+- Persistent recovery and lifecycle records.
 
-### Layer 1 Security Integration
+### 4.5 Security Technology Integration
 
-The initial security technology integration includes:
+The prototype includes passive Suricata EVE telemetry
+processing, validated security-event ingestion and dry-run
+firewall policy evaluation.
 
-- Passive Suricata EVE telemetry ingestion.
-- Input validation and sensor identity.
-- Durable ingestion checkpoints.
-- Security-event propagation.
-- Firewall policy evaluation and action auditing.
+Layer-specific engineering contracts and controlled security
+models extend the reference architecture across Layers 1-8.
 
-The firewall policy engine is dry-run only. It does not modify host firewall rules or execute firewall commands.
+The firewall evaluation mechanism does not authorize changes
+to host firewall rules.
 
-### Monitoring and Dashboard
+---
 
-VYURAX includes a FastAPI monitoring interface and dashboard.
+## 5. AI-Assisted Security Architecture
+
+VYURAX incorporates controlled AI-security engineering
+foundations for advisory analysis and security orchestration.
+
+The authorization model separates:
+
+1. Advisory analysis.
+2. Deterministic validation.
+3. Policy and authorization checks.
+4. Human approval where required.
+5. Separately authorized execution.
+
+AI-generated recommendations cannot independently grant
+privileges, bypass security policies or authorize operational
+execution.
+
+Live AI integration and autonomous operational authority
+are not established by the completed prototype.
+
+---
+
+## 6. Monitoring API and SOC Dashboard
+
+VYURAX includes a FastAPI monitoring interface and a
+read-only security operations dashboard.
 
 Monitoring capabilities include:
 
-- System overview and health.
+- Overall system health.
 - Component and formation status.
 - ASLFR recovery information.
 - CADR rotation information.
-- Event delivery information.
-- Firewall action audit information.
-- ACRR remediation lifecycle history.
-- Historical verification and approval metadata.
-- Durable remediation ownership information.
-- Explicitly configured laboratory orchestration metadata.
+- Durable security-event information.
+- Firewall action records.
+- Layer-specific security observations.
+- AI-security status and authorization information.
+
+The integrated runtime exposes 17 monitoring endpoints
+under the following API prefix:
+
+`/api/v1/monitoring/`
+
+| Endpoint | Purpose |
+|---|---|
+| `/health` | System health |
+| `/overview` | System overview |
+| `/components` | Component inventory and status |
+| `/formations` | Defensive formation status |
+| `/aslfr` | Recovery information |
+| `/cadr` | Rotation information |
+| `/events` | Security-event information |
+| `/audit` | Firewall action records |
+| `/layer1` | External perimeter |
+| `/layer2` | Network segmentation |
+| `/layer3` | Identity and access |
+| `/layer4` | Endpoint and workload |
+| `/layer5` | Application security |
+| `/layer6` | Data protection |
+| `/layer7` | Privileged infrastructure |
+| `/layer8` | Critical asset protection |
+| `/ai` | AI-security information |
 
 Monitoring endpoints require API-key authentication.
 
-The dashboard is read-only. Monitoring does not independently initiate failover, rotation, or firewall policy changes.
+The dashboard is intended for visibility and monitoring.
+It does not independently authorize security actions.
 
-## 4. Prototype Implementation Status
+---
 
-**Layer implementation boundary**
-
-Layer 1 (External Perimeter Defense) contains the prototype's initial concrete security technology integrations, including passive Suricata telemetry ingestion and dry-run firewall policy evaluation.
-
-Layers 2–8 currently provide architectural definitions and simulated defensive components. Their corresponding real-world security technology integrations have not yet been implemented.
-
-The prototype currently includes:
-
-- Eight-layer architectural registry.
-- Primary and secondary formation simulation.
-- 32 simulated security components.
-- ASLFR recovery and fencing.
-- Shared ASLFR and ACRR operation ownership.
-- Generation-bound ACRR lifecycle persistence.
-- Ed25519 verification and approval authentication.
-- Controlled laboratory remediation and reintegration.
-- Durable laboratory orchestration and ACRR monitoring.
-- CADR rotation safeguards.
-- Durable SQLite event infrastructure.
-- Authenticated event exchange.
-- IntegrationEngine orchestration.
-- Suricata telemetry adapter.
-- Dry-run firewall policy engine and audit trail.
-- Authenticated monitoring API.
-- Read-only monitoring dashboard.
-- End-to-end, recovery, security, and performance tests.
-- Integrated local runtime factory with persistent configuration and dependency initialization.
-
-See [Implementation Status](docs/IMPLEMENTATION_STATUS.md) for the detailed capability inventory and remaining work.
-
-## 5. Technology Stack
+## 7. Technology Stack
 
 | Technology | Purpose |
 |---|---|
-| Python | Core implementation |
+| Python 3.14.7 | Core implementation |
 | FastAPI | Monitoring API |
-| Uvicorn | ASGI application server |
-| SQLite | Durable prototype persistence |
-| pytest | Automated testing |
-| Suricata | Layer 1 passive IDS telemetry |
-| cryptography | Ed25519 authentication |
-| httpx2 | HTTP testing through Starlette TestClient |
+| Uvicorn | ASGI runtime |
+| Starlette | Web framework and middleware |
+| SQLite | Persistent application state |
+| HTML | Dashboard structure |
+| CSS | Dashboard presentation |
+| JavaScript | Dashboard interaction |
+| cryptography | Cryptographic authentication |
+| httpx2 | HTTP integration testing |
+| pytest | Automated regression testing |
+| Suricata | Passive security telemetry |
+| Git and GitHub | Source version control |
 
-Direct dependencies are pinned in `requirements.txt`.
-The recorded Kali Linux and Python 3.14 dependency closure is
-preserved in `constraints-kali-py314.txt`.
+### Verified direct dependencies
 
-## 6. Development Environment Setup
+| Package | Version |
+|---|---|
+| fastapi | 0.165.0 |
+| uvicorn | 0.54.0 |
+| starlette | 1.10.0 |
+| cryptography | 51.0.1 |
+| httpx2 | 2.16.2 |
+| pytest | 9.2.0 |
 
-The recorded development environment uses Kali Linux and Python 3.14.7.
+The recorded environment uses pip 26.1.2.
 
-Enter the repository directory:
+Direct dependencies are maintained in `requirements.txt`.
+The recorded Kali Linux and Python 3.14 dependency closure
+is maintained in `constraints-kali-py314.txt`.
+
+---
+
+## 8. Installation and Environment Setup
+
+The reference development environment uses Kali Linux
+with Python 3.14.7.
+
+Clone the repository:
 
 ```bash
-cd /path/to/VYURAX
+git clone https://github.com/suryateja3193/VYURAX.git
+cd VYURAX
 ```
 
-Activate the existing virtual environment:
+Create a Python virtual environment:
 
 ```bash
+python3 -m venv venv
 source venv/bin/activate
 ```
 
-Install dependencies:
+Install the recorded dependencies:
 
 ```bash
 python -m pip install -r requirements.txt -c constraints-kali-py314.txt
 ```
 
-The virtual environment should display `(venv)` in the terminal prompt when active.
+Verify dependency consistency:
 
-## 7. Starting the Monitoring Runtime
+```bash
+python -m pip check
+```
 
-Configure the three required runtime environment variables as
-described in [Deployment and Setup](docs/DEPLOYMENT.md).
+Use the existing virtual environment instead of recreating it
+when working with an already configured development checkout.
 
-Start the integrated local monitoring application from the repository
-root with the virtual environment active:
+---
+
+## 9. Runtime Configuration
+
+The integrated runtime requires three environment variables:
+
+| Environment variable | Purpose |
+|---|---|
+| `VYURAX_EVENT_STORE_PATH` | Absolute path to the SQLite database |
+| `VYURAX_EVENT_SHARED_SECRET` | Hexadecimal event-authentication secret |
+| `VYURAX_MONITORING_API_KEY` | Monitoring API authentication key |
+
+The event shared secret must contain at least 32 bytes
+of secret material, represented in hexadecimal form.
+
+Configure unique local credentials according to
+[Deployment](docs/DEPLOYMENT.md).
+
+Never commit operational credentials, authentication keys
+or runtime databases to source control.
+
+---
+
+## 10. Starting VYURAX
+
+From the repository root, with the virtual environment
+activated and the required runtime variables configured:
 
 ```bash
 python -m uvicorn backend.app.runtime:create_runtime_app --factory --host 127.0.0.1 --port 8000
 ```
 
-Open the dashboard:
+Open the local dashboard:
 
 http://127.0.0.1:8000/
 
-The dashboard requires the monitoring API key. It keeps the key
-in memory, so you must enter it again after refreshing the page.
+Enter the configured monitoring API key when requested.
 
-The default backend.app.main:app remains available for application
-development without automatic runtime dependency initialization.
+The dashboard retains the key in memory rather than
+persistent browser storage.
 
-Stop the server with `Ctrl+C`.
+Stop the runtime using `Ctrl+C`.
 
-## 8. Running the Test Suite
+The reference runtime is bound to the local loopback
+interface for controlled development and research use.
 
-Run all tests:
+---
+
+## 11. Testing and Validation
+
+The final accepted research-prototype development baseline
+contains 43,671 passing permanent regression cases.
+
+The validation scope includes controlled tests for:
+
+- Architectural consistency.
+- Component lifecycle and recovery.
+- Recovery ownership and fencing.
+- Remediation and reintegration safeguards.
+- Defensive rotation.
+- Event authentication and persistence.
+- Layer-specific security contracts.
+- AI authorization boundaries.
+- Monitoring API authentication.
+- Runtime startup and restart persistence.
+- Controlled reliability and performance scenarios.
+- Isolated database restore and rollback scenarios.
+
+Run the complete regression suite:
 
 ```bash
 mkdir -p "$HOME/VYURAX-pytest-tmp"
 test_base=$(mktemp -d "$HOME/VYURAX-pytest-tmp/regression-XXXXXXXX")
+
 env -u VYURAX_MONITORING_API_KEY \
     -u VYURAX_EVENT_STORE_PATH \
     -u VYURAX_EVENT_SHARED_SECRET \
@@ -315,7 +391,7 @@ env -u VYURAX_MONITORING_API_KEY \
     python -m pytest -q --basetemp="$test_base/pytest"
 ```
 
-Run Python compilation checks:
+Run Python compilation validation:
 
 ```bash
 python -m compileall -q backend tests scripts
@@ -327,77 +403,97 @@ Run source-control whitespace validation:
 git diff --check HEAD
 ```
 
-The accepted Phase 3 implementation baseline contains
-**7,738 passing regression cases** across 84 permanent test modules.
+Historical regression counts apply only to their recorded
+development baselines. Test results must be re-established
+after relevant changes.
 
-The original v0.1 release recorded 571 passing tests.
-These are recorded results and must be re-established after changes.
-
-See [ACRR Validation](docs/ACRR_VALIDATION.md) for the integration,
-security, reliability and performance evidence.
-
-See [Testing and Validation](docs/TESTING.md).
-
-## 9. Documentation
-
-| Document | Description |
-|---|---|
-| [Architecture](docs/ARCHITECTURE.md) | Architecture and design principles |
-| [Implementation Status](docs/IMPLEMENTATION_STATUS.md) | Implemented capabilities and future work |
-| [Security](docs/SECURITY.md) | Security boundaries and safeguards |
-| [Deployment](docs/DEPLOYMENT.md) | Environment setup and application startup |
-| [Testing](docs/TESTING.md) | Test strategy and validation |
-| [Operations](docs/OPERATIONS.md) | Monitoring and operational guidance |
-| [ACRR Validation](docs/ACRR_VALIDATION.md) | Phase 3 validation evidence |
-| [Changelog](CHANGELOG.md) | Release history |
-
-## 10. Security and Operational Limitations
-
-VYURAX Prototype v0.2 is not production-ready.
-
-Important limitations include:
-
-- The integrated runtime is intended for local research and monitoring,
-  not production deployment.
-- Runtime startup does not automatically initiate failover, defensive
-  rotation, or event propagation.
-- Production process supervision, deployment hardening, and runtime
-  security integration remain future work.
-- No production deployment certification.
-- No production TLS lifecycle management.
-- No production secret-management system.
-- No distributed monitoring consistency guarantee.
-- No production backup and recovery automation.
-- No independent penetration-test certification.
-- Controlled browser validation exists; comprehensive cross-browser
-  and production browser assurance remain incomplete.
-- No operational ACRR trust-restoration transaction.
-- No automatic host-remediation execution.
-- No comprehensive privileged-host tampering or power-loss assurance.
-- Maximum remediation record-volume scalability remains unmeasured.
-- The integrated runtime currently initializes CADR with an empty policy-rule collection. A complete operational adaptive security policy set remains future work.
-
-The prototype must be evaluated in a controlled and isolated environment.
-
-Do not interpret simulated defensive components as deployed production security controls.
-
-Do not assume that AI-assisted orchestration can independently override security policies or grant itself privileges.
-
-## 11. Development Direction
-
-The long-term objective is to evolve VYURAX through controlled, layer-by-layer implementation:
-
-1. Validate the defensive architecture.
-2. Strengthen recovery and coordination guarantees.
-3. Integrate real security technologies.
-4. Improve telemetry correlation and threat detection.
-5. Introduce carefully constrained AI-assisted analysis.
-6. Validate deployment, resilience, and security independently.
-
-The initial implementation focuses on Layer 1 while maintaining the architecture for all eight layers.
+Passing regression tests do not guarantee resistance to
+every attack or establish production readiness.
 
 ---
 
-**VYURAX — Adaptive, Self-Recovering Cybersecurity Defense Architecture**
+## 12. Development History
 
-Prototype v0.2 | Research and Development
+The revised research-prototype development roadmap was
+completed on 14 December 2026.
+
+| Development period | Engineering milestone |
+|---|---|
+| Initial development | Core architecture and integrated runtime |
+| Prototype v0.1 | Initial documented prototype |
+| Prototype v0.2 | Extended recovery, remediation and reintegration foundations |
+| Prototype v0.3 | Controlled Layer 1 engineering |
+| Subsequent development | Extended engineering across Layers 2-8 |
+| Phase 7 | Controlled AI-security engineering |
+| Phase 8 | Controlled reliability and performance validation |
+| Phase 9 | Final engineering reconciliation and research-prototype closure |
+| Prototype v1.0 | Consolidated documentation of completed development |
+
+See [CHANGELOG.md](CHANGELOG.md) for earlier release records
+and the consolidated version 1.0 development history.
+
+---
+
+## 13. Documentation
+
+| Document | Description |
+|---|---|
+| [Architecture](docs/ARCHITECTURE.md) | Architectural design and principles |
+| [Implementation Status](docs/IMPLEMENTATION_STATUS.md) | Capability inventory and boundaries |
+| [Security](docs/SECURITY.md) | Security controls and restrictions |
+| [Deployment](docs/DEPLOYMENT.md) | Environment configuration and startup |
+| [Testing](docs/TESTING.md) | Testing strategy and recorded validation |
+| [Operations](docs/OPERATIONS.md) | Runtime monitoring and operations |
+| [ACRR Validation](docs/ACRR_VALIDATION.md) | Remediation and reintegration validation |
+| [Prototype Scope](docs/PHASE9_PROTOTYPE_SCOPE_AMENDMENT.md) | Revised research-prototype closure scope |
+| [Prototype Release Decision](docs/PHASE9_PROTOTYPE_RELEASE_DECISION.md) | Release boundaries |
+| [Research Prototype Closure](docs/PHASE9_RESEARCH_PROTOTYPE_CLOSURE.md) | Final engineering closure |
+| [Changelog](CHANGELOG.md) | Historical development records |
+
+Historical documents may contain earlier release identifiers
+and test counts. Interpret them within their original scope.
+
+---
+
+## 14. Security and Operational Limitations
+
+VYURAX v1.0 remains a controlled research prototype.
+
+The completed research roadmap does not establish:
+
+- Production deployment authorization.
+- Live operational security enforcement across all layers.
+- Autonomous operational recovery or remediation.
+- Unrestricted defensive rotation.
+- Live AI integration or autonomous execution authority.
+- Production-scale performance guarantees.
+- Production backup and disaster recovery acceptance.
+- Independent production-readiness certification.
+- Authorized production pilot acceptance.
+
+Outstanding production requirements remain unresolved
+until separately implemented, validated and authorized.
+
+Use VYURAX only within an appropriately controlled
+and authorized research environment.
+
+---
+
+## 15. Project Status
+
+The nine-phase revised research-prototype development
+roadmap is complete.
+
+Further production-oriented development requires
+a separately authorized engineering scope and appropriate
+validation of the outstanding operational requirements.
+
+**Production deployment decision: NO-GO.**
+
+**Operational execution authority: Disabled.**
+
+---
+
+**VYURAX - Adaptive, Self-Recovering Cybersecurity Defense Architecture**
+
+Research Prototype v1.0 | December 2026

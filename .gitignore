@@ -1,3 +1,5 @@
+# VYURAX Research Prototype v1.0
+
 # Python
 __pycache__/
 *.py[cod]
@@ -48,3 +50,39 @@ coverage.xml
 /secrets/
 *.pem
 *.key
+
+# Additional Python development caches
+.mypy_cache/
+.ruff_cache/
+.hypothesis/
+.tox/
+.nox/
+
+# Generated Python packaging outputs
+/build/
+/dist/
+*.egg-info/
+
+# Additional local virtual environments
+/env/
+/ENV/
+
+# Local operating-system and editor artifacts
+.DS_Store
+Thumbs.db
+*.swp
+*.swo
+*~
+
+# Additional private key and certificate containers
+*.p12
+*.pfx
+*.pkcs12
+
+# Repository-local temporary runtime directories
+/tmp/
+/runtime/
+/.pytest-tmp/
+
+# Local environment configuration
+.envrc

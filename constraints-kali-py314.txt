@@ -1,3 +1,16 @@
+# VYURAX - Research Prototype v1.0
+# Recorded dependency closure for Kali Linux / Python 3.14.7
+# Accepted development baseline: 14 December 2026
+#
+# Environment tooling: pip 26.1.2
+# Package versions below preserve the accepted dependency baseline.
+#
+# Use with:
+# python -m pip install -r requirements.txt -c constraints-kali-py314.txt
+#
+# This constraints file is not a hash-locked dependency manifest
+# or a guarantee of compatibility on other platforms.
+
 annotated-doc==0.0.7
 annotated-types==0.8.0
 anyio==4.16.0

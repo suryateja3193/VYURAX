@@ -1,6 +1,20 @@
+# VYURAX - Research Prototype v1.0
+# Verified development environment: Kali Linux / Python 3.14.7
+# Accepted development baseline: 14 December 2026
+#
+# Install using:
+# python -m pip install -r requirements.txt -c constraints-kali-py314.txt
+#
+# Existing dependency versions are intentionally preserved.
+
+# Backend and ASGI runtime
 fastapi==0.165.0
 uvicorn==0.54.0
-pytest==9.2.0
-cryptography==51.0.1
-httpx2==2.16.2
 starlette==1.10.0
+
+# Cryptographic authentication and security primitives
+cryptography==51.0.1
+
+# HTTP integration and regression testing
+httpx2==2.16.2
+pytest==9.2.0
