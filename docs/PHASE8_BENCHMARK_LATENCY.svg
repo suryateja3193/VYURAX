@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="576" viewBox="0 0 1000 576">
+<rect width="100%" height="100%" fill="white"/>
+<g font-family="sans-serif" fill="#172033" font-size="12">
+<text x="20" y="26" font-size="18">VYURAX: median trial p95 latency (ms)</text>
+<text x="20" y="46">Log scale; heterogeneous synthetic workloads, not equivalent product comparisons.</text>
+<line x1="340.00" y1="65" x2="340.00" y2="556" stroke="#d5dbe5"/><text x="340.00" y="62" text-anchor="middle">0.01</text>
+<line x1="475.00" y1="65" x2="475.00" y2="556" stroke="#d5dbe5"/><text x="475.00" y="62" text-anchor="middle">0.1</text>
+<line x1="610.00" y1="65" x2="610.00" y2="556" stroke="#d5dbe5"/><text x="610.00" y="62" text-anchor="middle">1</text>
+<line x1="745.00" y1="65" x2="745.00" y2="556" stroke="#d5dbe5"/><text x="745.00" y="62" text-anchor="middle">10</text>
+<line x1="880.00" y1="65" x2="880.00" y2="556" stroke="#d5dbe5"/><text x="880.00" y="62" text-anchor="middle">100</text>
+<text x="20" y="89">8 deterministic advisory baseline</text><circle cx="392.37" cy="85" r="5" fill="#286caa"/><text x="401.37" y="89">0.02443</text>
+<text x="20" y="117">9 pipeline</text><circle cx="595.93" cy="113" r="5" fill="#286caa"/><text x="604.93" y="117">0.78664</text>
+<text x="20" y="145">10 pipeline</text><circle cx="589.58" cy="141" r="5" fill="#286caa"/><text x="598.58" y="145">0.70585</text>
+<text x="20" y="173">11 reference</text><circle cx="378.01" cy="169" r="5" fill="#286caa"/><text x="387.01" y="173">0.01912</text>
+<text x="20" y="201">11 pipeline</text><circle cx="599.67" cy="197" r="5" fill="#286caa"/><text x="608.67" y="201">0.83850</text>
+<text x="20" y="229">12 fixed load 1 threads</text><circle cx="622.06" cy="225" r="5" fill="#286caa"/><text x="631.06" y="229">1.22839</text>
+<text x="20" y="257">12 fixed load 2 threads</text><circle cx="643.84" cy="253" r="5" fill="#286caa"/><text x="652.84" y="257">1.78106</text>
+<text x="20" y="285">12 fixed load 4 threads</text><circle cx="770.48" cy="281" r="5" fill="#286caa"/><text x="779.48" y="285">15.44420</text>
+<text x="20" y="313">12 bounded sustained load</text><circle cx="770.30" cy="309" r="5" fill="#286caa"/><text x="779.30" y="313">15.39478</text>
+<text x="20" y="341">13 aslfr</text><circle cx="590.72" cy="337" r="5" fill="#286caa"/><text x="599.72" y="341">0.71977</text>
+<text x="20" y="369">14 cadr</text><circle cx="621.40" cy="365" r="5" fill="#286caa"/><text x="630.40" y="369">1.21466</text>
+<text x="20" y="397">15 acrr</text><circle cx="619.28" cy="393" r="5" fill="#286caa"/><text x="628.28" y="397">1.17157</text>
+<text x="20" y="425">16 topology</text><circle cx="438.95" cy="421" r="5" fill="#286caa"/><text x="447.95" y="425">0.05407</text>
+<text x="20" y="453">17 paired-providers</text><circle cx="652.23" cy="449" r="5" fill="#286caa"/><text x="661.23" y="453">2.05493</text>
+<text x="20" y="481">18 review-classification</text><circle cx="655.29" cy="477" r="5" fill="#286caa"/><text x="664.29" y="481">2.16500</text>
+<text x="20" y="509">19 structured-boundaries</text><circle cx="584.49" cy="505" r="5" fill="#286caa"/><text x="593.49" y="509">0.64724</text>
+<text x="20" y="537">20 offline-ablation</text><circle cx="588.69" cy="533" r="5" fill="#286caa"/><text x="597.69" y="537">0.69531</text>
+</g>
+</svg>
