@@ -1,0 +1,3 @@
+# Phase 9 — AI inference provider integration and advisory isolation
+
+The adapter invokes the existing pinned, synthetic-trained statistical provider through privacy projection, structured input validation, a bounded local worker and independent output validation. Disabled by default; the caller may explicitly enable this isolated reference. No raw logs or credentials are sent to a remote provider. Worker limits are not an OS sandbox or a global quota. This is not an LLM integration, a live SOC inference pipeline or operational authorization. Real incident accuracy and production resource behavior remain unverified.
