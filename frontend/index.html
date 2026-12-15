@@ -2748,6 +2748,78 @@ html {
 }
 
 </style>
+
+<style id="vx-navigation-style">
+/* VYURAX_NAVIGATION_SYNCHRONIZATION */
+
+html {
+    scroll-padding-top: var(--vx-navigation-offset, 90px);
+}
+
+.sidebar {
+    position: fixed;
+    top: 0;
+    bottom: 0;
+    overflow-y: auto;
+    overscroll-behavior-y: contain;
+}
+
+.sidebar .nav-link[aria-current="location"] {
+    border-color: rgba(56, 222, 247, .35);
+    color: var(--cyan);
+}
+
+.sidebar .nav-link:focus-visible {
+    outline: 2px solid var(--cyan);
+    outline-offset: -2px;
+}
+
+.vx-navigation-target {
+    scroll-margin-top: 0;
+}
+
+.vx-navigation-last {
+    min-height: max(
+        0px,
+        calc(100vh - var(--vx-navigation-offset, 90px))
+    );
+}
+
+@media (max-width: 760px) {
+    .sidebar {
+        position: sticky;
+        top: 0;
+        bottom: auto;
+        width: 100%;
+        height: auto;
+        z-index: 30;
+        overflow: visible;
+    }
+
+    .sidebar nav {
+        display: flex;
+        overflow-x: auto;
+        overflow-y: hidden;
+        overscroll-behavior-x: contain;
+    }
+
+    .sidebar .nav-link {
+        flex: 0 0 auto;
+    }
+
+    .topbar {
+        position: sticky;
+        top: var(--vx-mobile-sidebar-height, 0px);
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    html {
+        scroll-behavior: auto;
+    }
+}
+</style>
+
 </head>
 
 
@@ -7272,6 +7344,264 @@ $("apiKeyInput").addEventListener("keydown", event => {
 $("refreshButton").addEventListener("click", refreshDashboard);
 
 setInterval(refreshDashboard, REFRESH_INTERVAL);
+</script>
+<script id="vx-navigation-script">
+
+(() => {
+    "use strict";
+
+    const sidebar = document.querySelector(".sidebar");
+    const nav = sidebar?.querySelector("nav");
+    const topbar = document.querySelector(".topbar");
+
+    if (!sidebar || !nav) return;
+
+    const links = Array.from(
+        nav.querySelectorAll('a.nav-link[href^="#"]')
+    );
+
+    const entries = links.map(link => {
+        const id = link.getAttribute("href").slice(1);
+        return {
+            id,
+            link,
+            target: document.getElementById(id)
+        };
+    }).filter(entry => entry.target);
+
+    if (!entries.length) return;
+
+    const byId = new Map(
+        entries.map(entry => [entry.id, entry])
+    );
+
+    let activeId = null;
+    let scheduled = false;
+
+    function orderedEntries() {
+        return entries.slice().sort((a, b) =>
+            a.target.getBoundingClientRect().top -
+            b.target.getBoundingClientRect().top
+        );
+    }
+
+    for (const entry of entries) {
+        entry.target.classList.add("vx-navigation-target");
+    }
+
+    const initialOrder = orderedEntries();
+
+    initialOrder[initialOrder.length - 1].target
+        .classList.add("vx-navigation-last");
+
+    function mobile() {
+        return window.matchMedia(
+            "(max-width: 760px)"
+        ).matches;
+    }
+
+    function updateOffsets() {
+        const sidebarHeight = mobile()
+            ? sidebar.getBoundingClientRect().height
+            : 0;
+
+        const topbarHeight = topbar
+            ? topbar.getBoundingClientRect().height
+            : 0;
+
+        const offset = Math.ceil(
+            sidebarHeight + topbarHeight + 12
+        );
+
+        document.documentElement.style.setProperty(
+            "--vx-mobile-sidebar-height",
+            `${Math.ceil(sidebarHeight)}px`
+        );
+
+        document.documentElement.style.setProperty(
+            "--vx-navigation-offset",
+            `${offset}px`
+        );
+
+        return offset;
+    }
+
+    function revealLink(link) {
+        const container = mobile() ? nav : sidebar;
+        const bounds = container.getBoundingClientRect();
+        const item = link.getBoundingClientRect();
+
+        if (mobile()) {
+            if (item.left < bounds.left) {
+                container.scrollLeft +=
+                    item.left - bounds.left - 8;
+            } else if (item.right > bounds.right) {
+                container.scrollLeft +=
+                    item.right - bounds.right + 8;
+            }
+        } else {
+            if (item.top < bounds.top) {
+                container.scrollTop +=
+                    item.top - bounds.top - 8;
+            } else if (item.bottom > bounds.bottom) {
+                container.scrollTop +=
+                    item.bottom - bounds.bottom + 8;
+            }
+        }
+    }
+
+    function setActive(id) {
+        if (!byId.has(id)) return;
+
+        for (const entry of entries) {
+            const selected = entry.id === id;
+
+            entry.link.classList.toggle(
+                "active", selected
+            );
+
+            if (selected) {
+                entry.link.setAttribute(
+                    "aria-current", "location"
+                );
+            } else {
+                entry.link.removeAttribute("aria-current");
+            }
+        }
+
+        if (activeId !== id) {
+            activeId = id;
+            revealLink(byId.get(id).link);
+        }
+    }
+
+    function updateFromScroll() {
+        scheduled = false;
+
+        const offset = updateOffsets();
+        const ordered = orderedEntries();
+
+        let selected = ordered[0];
+
+        for (const entry of ordered) {
+            if (
+                entry.target.getBoundingClientRect().top
+                <= offset + 4
+            ) {
+                selected = entry;
+            }
+        }
+
+        setActive(selected.id);
+    }
+
+    function scheduleUpdate() {
+        if (scheduled) return;
+
+        scheduled = true;
+
+        window.requestAnimationFrame(updateFromScroll);
+    }
+
+    function navigate(id, recordHistory) {
+        if (!byId.has(id)) return;
+
+        const offset = updateOffsets();
+        const target = byId.get(id).target;
+
+        if (
+            recordHistory &&
+            window.location.hash !== `#${id}`
+        ) {
+            history.pushState(null, "", `#${id}`);
+        }
+
+        const position = Math.max(
+            0,
+            window.scrollY +
+                target.getBoundingClientRect().top -
+                offset
+        );
+
+        window.scrollTo({
+            top: position,
+            behavior: "instant"
+        });
+
+        setActive(id);
+        scheduleUpdate();
+    }
+
+    document.addEventListener("click", event => {
+        if (
+            event.defaultPrevented ||
+            event.button !== 0 ||
+            event.ctrlKey ||
+            event.metaKey ||
+            event.shiftKey ||
+            event.altKey
+        ) return;
+
+        const anchor = event.target.closest
+            ? event.target.closest('a[href^="#"]')
+            : null;
+
+        if (!anchor) return;
+
+        const id = anchor.getAttribute("href").slice(1);
+
+        if (!byId.has(id)) return;
+
+        event.preventDefault();
+        navigate(id, true);
+    });
+
+    function restoreFragment() {
+        const id = window.location.hash.slice(1);
+
+        if (byId.has(id)) {
+            navigate(id, false);
+        } else {
+            scheduleUpdate();
+        }
+    }
+
+    window.addEventListener(
+        "hashchange", restoreFragment
+    );
+
+    window.addEventListener(
+        "popstate", restoreFragment
+    );
+
+    window.addEventListener(
+        "scroll", scheduleUpdate, { passive: true }
+    );
+
+    window.addEventListener(
+        "resize", scheduleUpdate, { passive: true }
+    );
+
+    if (typeof ResizeObserver !== "undefined") {
+        const observer = new ResizeObserver(scheduleUpdate);
+
+        observer.observe(sidebar);
+
+        if (topbar) observer.observe(topbar);
+
+        for (const entry of entries) {
+            observer.observe(entry.target);
+        }
+    }
+
+    updateOffsets();
+
+    if (window.location.hash) {
+        window.requestAnimationFrame(restoreFragment);
+    } else {
+        updateFromScroll();
+    }
+})();
 </script>
 </body>
 </html>
