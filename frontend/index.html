@@ -753,28 +753,28 @@
             background: radial-gradient(circle, rgba(13, 29, 48, 0.5) 0 35%, transparent 70%);
         }
 
-        .radial-orbit {
+        div.radial-orbit {
             position: absolute;
             border: 1px solid;
             border-radius: 50%;
             pointer-events: none;
         }
 
-        .radial-orbit.primary {
+        div.radial-orbit.primary {
             inset: 13%;
             border-color: rgba(0, 217, 255, 0.48);
             box-shadow: 0 0 18px rgba(0, 217, 255, 0.08), inset 0 0 18px rgba(0, 217, 255, 0.04);
             animation: orbit-clockwise 32s linear infinite;
         }
 
-        .radial-orbit.secondary {
+        div.radial-orbit.secondary {
             inset: 23%;
             border-color: rgba(155, 124, 255, 0.55);
             border-style: dashed;
             animation: orbit-counterclockwise 26s linear infinite;
         }
 
-        .radial-orbit::after {
+        div.radial-orbit::after {
             position: absolute;
             top: 50%;
             left: -5px;
@@ -786,11 +786,11 @@
             content: "";
         }
 
-        .radial-orbit.primary::after {
+        div.radial-orbit.primary::after {
             color: var(--cyan);
         }
 
-        .radial-orbit.secondary::after {
+        div.radial-orbit.secondary::after {
             color: var(--violet);
         }
 
@@ -930,7 +930,7 @@
         }
 
         @media (prefers-reduced-motion: reduce) {
-            .radial-orbit {
+            div.radial-orbit {
                 animation: none !important;
             }
         }
@@ -1382,6 +1382,1372 @@
         }
 
     </style>
+
+<style id="vyurax-modernization-step2">
+
+/* VYURAX COMMAND CENTER — VISUAL CANDIDATE */
+
+:root {
+    --bg: #040812;
+    --sidebar: #080f1e;
+    --panel: #0b1525;
+    --panel-light: #101e30;
+    --panel-hover: #14263c;
+    --border: #203c53;
+    --border-glow: rgba(52, 223, 255, .28);
+    --text: #edf7ff;
+    --muted: #9aadc4;
+    --cyan: #38def7;
+    --cyan-soft: #8aeafa;
+    --blue: #619cff;
+    --violet: #a18bff;
+    --green: #40e2a2;
+    --yellow: #f5bd62;
+    --red: #ff6b85;
+    --shadow: 0 16px 42px rgba(0, 0, 0, .30);
+}
+
+body {
+    color: var(--text);
+    background-color: var(--bg);
+    background-image:
+        radial-gradient(
+            ellipse at 78% 4%,
+            rgba(43, 130, 188, .13),
+            transparent 38%
+        ),
+        radial-gradient(
+            ellipse at 8% 95%,
+            rgba(116, 82, 219, .08),
+            transparent 40%
+        );
+    font-family:
+        Inter, "Segoe UI", system-ui, sans-serif;
+    -webkit-font-smoothing: antialiased;
+}
+
+.sidebar {
+    background: linear-gradient(
+        180deg, #0b1526 0%, #060c16 100%
+    );
+    border-right: 1px solid #234052;
+    box-shadow: 8px 0 32px rgba(0, 0, 0, .15);
+}
+
+.brand-mark {
+    background: linear-gradient(135deg, #10364a, #14233e);
+    border: 1px solid #38def7;
+    box-shadow:
+        0 0 18px rgba(56, 222, 247, .17),
+        inset 0 0 10px rgba(56, 222, 247, .12);
+    color: #8aeafa;
+}
+
+.brand-name {
+    font-weight: 800;
+    letter-spacing: .18em;
+}
+
+.brand-caption,
+.eyebrow,
+.nav-heading {
+    letter-spacing: .12em;
+}
+
+.nav-link {
+    border-radius: 8px;
+    transition:
+        background-color .18s ease,
+        border-color .18s ease,
+        color .18s ease;
+}
+
+.nav-link:hover {
+    background: rgba(56, 222, 247, .07);
+}
+
+.nav-link.active {
+    background: linear-gradient(
+        90deg,
+        rgba(56, 222, 247, .13),
+        rgba(56, 222, 247, .025)
+    );
+    box-shadow: inset 3px 0 0 #38def7;
+}
+
+.topbar {
+    background: rgba(7, 15, 27, .94);
+    border-bottom: 1px solid #203c53;
+}
+
+.topbar-title {
+    font-weight: 750;
+    letter-spacing: .08em;
+}
+
+.page-heading h1 {
+    font-size: clamp(1.65rem, 2.5vw, 2.45rem);
+    font-weight: 760;
+    letter-spacing: -.035em;
+    line-height: 1.2;
+}
+
+.page-heading {
+    border-radius: 14px;
+    background-image: linear-gradient(
+        105deg,
+        rgba(12, 29, 46, .76),
+        rgba(8, 16, 29, .20)
+    );
+}
+
+.panel,
+.metric-card,
+.auth-panel,
+.acrr-card {
+    background-color: var(--panel);
+    background-image: linear-gradient(
+        145deg,
+        rgba(19, 39, 61, .55),
+        rgba(7, 15, 28, .28)
+    );
+    border-color: var(--border);
+    border-radius: 13px;
+    box-shadow: var(--shadow);
+}
+
+.panel-heading {
+    border-bottom-color: rgba(65, 112, 142, .24);
+}
+
+.panel-heading h2,
+.visual-heading {
+    font-weight: 720;
+    letter-spacing: .025em;
+}
+
+.metric-card {
+    border-top: 2px solid rgba(56, 222, 247, .58);
+    transition:
+        border-color .18s ease,
+        box-shadow .18s ease;
+}
+
+.metric-card:hover {
+    border-color: rgba(56, 222, 247, .60);
+    box-shadow:
+        0 8px 25px rgba(0, 0, 0, .22),
+        0 0 22px rgba(56, 222, 247, .07);
+}
+
+.metric-label {
+    letter-spacing: .09em;
+    font-weight: 650;
+}
+
+.metric-value {
+    font-size: clamp(1.8rem, 2.8vw, 2.65rem);
+    font-weight: 780;
+    font-variant-numeric: tabular-nums;
+    text-shadow: 0 0 18px rgba(56, 222, 247, .16);
+}
+
+.metric-note {
+    line-height: 1.5;
+}
+
+.formation-visual {
+    background-color: #07111f;
+    background-image:
+        radial-gradient(
+            ellipse at center,
+            rgba(56, 222, 247, .065),
+            transparent 65%
+        ),
+        linear-gradient(
+            rgba(75, 122, 153, .055) 1px,
+            transparent 1px
+        ),
+        linear-gradient(
+            90deg,
+            rgba(75, 122, 153, .055) 1px,
+            transparent 1px
+        );
+    background-size: auto, 28px 28px, 28px 28px;
+    border-color: #234052;
+    border-radius: 14px;
+}
+
+.radial-center {
+    border-color: rgba(56, 222, 247, .65);
+    box-shadow:
+        0 0 28px rgba(56, 222, 247, .13),
+        inset 0 0 20px rgba(56, 222, 247, .08);
+}
+
+div.radial-orbit {
+    filter: drop-shadow(
+        0 0 5px rgba(56, 222, 247, .13)
+    );
+}
+
+.radial-node {
+    background-color: rgba(12, 27, 44, .96);
+    border-color: #365870;
+    border-radius: 8px;
+    box-shadow: 0 4px 16px rgba(0, 0, 0, .25);
+}
+
+.primary-button {
+    border-radius: 8px;
+    font-weight: 700;
+    box-shadow: 0 0 16px rgba(56, 222, 247, .08);
+}
+
+.secondary-button {
+    border-radius: 8px;
+}
+
+.auth-field input {
+    background-color: #070e1b;
+    border-color: #28485e;
+    color: var(--text);
+}
+
+.badge,
+.acrr-status {
+    border-radius: 6px;
+    font-weight: 650;
+}
+
+table {
+    font-variant-numeric: tabular-nums;
+}
+
+th {
+    background-color: #101f31;
+    color: #b8d9ee;
+    letter-spacing: .035em;
+}
+
+td {
+    border-bottom-color: rgba(60, 95, 120, .22);
+}
+
+tbody tr:hover {
+    background-color: rgba(56, 222, 247, .035);
+}
+
+.empty-state {
+    background-color: rgba(8, 18, 31, .65);
+    border-color: rgba(69, 111, 137, .30);
+}
+
+:focus-visible {
+    outline: 2px solid #8aeafa;
+    outline-offset: 3px;
+}
+
+::selection {
+    background: #246078;
+    color: #ffffff;
+}
+
+@media (max-width: 760px) {
+    .metric-value {
+        font-size: 1.8rem;
+    }
+
+    .page-heading h1 {
+        font-size: 1.65rem;
+    }
+
+    .panel,
+    .metric-card,
+    .auth-panel {
+        border-radius: 9px;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .nav-link,
+    .metric-card {
+        transition: none !important;
+    }
+}
+
+</style>
+<style id="vyurax-structural-step2">
+
+/* VYURAX structural command-center modernization */
+
+:root {
+    --command-sidebar: 184px;
+    --command-line: #27485f;
+}
+
+html {
+    scroll-padding-top: 66px;
+}
+
+.sidebar {
+    width: var(--command-sidebar);
+    padding: 14px 10px;
+    overflow-y: auto;
+}
+
+.main-area {
+    margin-left: var(--command-sidebar);
+}
+
+.brand {
+    padding: 5px 3px 15px;
+    gap: 9px;
+}
+
+.brand-mark {
+    width: 36px;
+    height: 36px;
+    flex: 0 0 36px;
+    font-size: 19px;
+}
+
+.brand-name {
+    font-size: 15px;
+    letter-spacing: .14em;
+}
+
+.brand-caption {
+    font-size: 8px;
+    letter-spacing: .07em;
+}
+
+.nav-heading {
+    margin: 15px 6px 6px;
+    font-size: 9px;
+}
+
+.sidebar nav {
+    gap: 3px;
+}
+
+.nav-link {
+    gap: 8px;
+    padding: 7px 8px;
+    font-size: 11px;
+    min-height: 32px;
+}
+
+.nav-icon {
+    width: 17px;
+    flex: 0 0 17px;
+    font-size: 14px;
+}
+
+.sidebar-footer {
+    padding: 12px 5px 3px;
+    font-size: 9px;
+}
+
+.topbar {
+    min-height: 52px;
+    padding: 8px 20px;
+}
+
+.topbar-title {
+    font-size: 10px;
+}
+
+.topbar-subtitle {
+    font-size: 10px;
+}
+
+.connection-indicator .status-dot {
+    background: var(--muted);
+    box-shadow: none;
+}
+
+.page-content {
+    width: 100%;
+    max-width: 1920px;
+    padding: 15px 20px 30px;
+}
+
+.page-heading {
+    align-items: center;
+    gap: 12px;
+    margin-bottom: 11px;
+    padding: 7px 0;
+    background: transparent;
+}
+
+.page-heading h1 {
+    margin: 3px 0;
+    font-size: clamp(23px, 2.1vw, 34px);
+    letter-spacing: -.025em;
+}
+
+.page-heading .section-caption {
+    font-size: 11px;
+}
+
+.auth-panel {
+    align-items: center;
+    gap: 9px;
+    margin-bottom: 9px;
+    padding: 8px 11px;
+    border-radius: 8px;
+}
+
+.auth-field {
+    display: flex;
+    align-items: center;
+    min-width: 220px;
+    gap: 10px;
+}
+
+.auth-field label {
+    flex: 0 0 auto;
+    font-size: 9px;
+}
+
+.auth-field input {
+    min-width: 0;
+    padding: 7px 9px;
+    font-size: 11px;
+}
+
+#authStatus {
+    font-size: 11px;
+    overflow-wrap: anywhere;
+}
+
+.primary-button,
+.secondary-button {
+    min-height: 32px;
+    padding: 6px 12px;
+}
+
+.status-line {
+    gap: 8px;
+    margin-bottom: 9px;
+}
+
+#overview ~ .metrics-grid {
+    gap: 10px;
+    margin-bottom: 12px;
+}
+
+#overview ~ .metrics-grid .metric-card {
+    padding: 10px 13px;
+}
+
+#overview ~ .metrics-grid .metric-value {
+    margin: 4px 0;
+    font-size: clamp(24px, 2.3vw, 35px);
+}
+
+#overview ~ .metrics-grid .metric-label {
+    font-size: 10px;
+}
+
+#overview ~ .metrics-grid .metric-note {
+    font-size: 10px;
+}
+
+.metric-card::after {
+    width: 42px;
+    height: 42px;
+}
+
+.panel {
+    padding: 14px;
+    border-radius: 10px;
+}
+
+.panel-heading {
+    margin-bottom: 10px;
+}
+
+.panel-heading h2 {
+    font-size: 15px;
+}
+
+#architecture {
+    border-color: #2d5268;
+    background: linear-gradient(
+        150deg,
+        #0d2032 0%,
+        #091321 75%
+    );
+}
+
+#architecture .formation-visual {
+    margin: 10px 0 14px;
+    padding: 12px 16px;
+    background-color: #070f1c;
+    border-color: var(--command-line);
+}
+
+#architecture .visual-heading {
+    margin-bottom: 9px;
+}
+
+#architecture .command-matrix {
+    grid-template-columns:
+        minmax(300px, 1.15fr)
+        minmax(200px, .85fr);
+    gap: 20px;
+}
+
+#architecture .radial-stage {
+    width: 100%;
+    max-width: 310px;
+    background:
+        repeating-radial-gradient(
+            circle,
+            transparent 0 20px,
+            rgba(56, 222, 247, .065) 21px 22px
+        ),
+        radial-gradient(
+            circle,
+            rgba(20, 54, 77, .35),
+            transparent 70%
+        );
+}
+
+#architecture .radial-node {
+    width: 72px;
+    min-height: 35px;
+    gap: 2px;
+    border-radius: 5px;
+}
+
+#architecture .radial-node strong {
+    font-size: 11px;
+}
+
+#architecture .radial-node span {
+    font-size: 7px;
+}
+
+#architecture .radial-center {
+    width: 30%;
+}
+
+#architecture .radial-center strong {
+    font-size: clamp(11px, 1.4vw, 17px);
+}
+
+#architecture .radial-center span {
+    font-size: 7px;
+}
+
+#architecture div.radial-orbit.primary {
+    border-width: 2px;
+}
+
+#architecture div.radial-orbit.secondary {
+    border-width: 2px;
+}
+
+#architecture .radial-legend {
+    gap: 9px;
+}
+
+#architecture .legend-item {
+    padding: 10px 12px;
+}
+
+#architecture .legend-item strong {
+    color: var(--cyan-soft);
+    letter-spacing: .06em;
+}
+
+#architecture .visual-disclaimer {
+    margin-top: 8px;
+    font-size: 9px;
+}
+
+#componentFormations {
+    margin-bottom: 0;
+}
+
+.content-grid {
+    gap: 12px;
+}
+
+.formation-card {
+    padding: 12px;
+}
+
+.layer-row {
+    padding: 7px 0;
+}
+
+@media (max-width: 1100px) {
+    :root {
+        --command-sidebar: 166px;
+    }
+
+    .page-content {
+        padding: 12px;
+    }
+
+    .auth-field {
+        display: grid;
+        gap: 4px;
+    }
+
+    #architecture .command-matrix {
+        grid-template-columns: 1fr;
+    }
+
+    #architecture .radial-legend {
+        grid-template-columns:
+            repeat(2, minmax(0, 1fr));
+    }
+}
+
+@media (max-width: 760px) {
+    .sidebar {
+        position: relative;
+        width: 100%;
+        padding: 10px 12px;
+        overflow-y: visible;
+    }
+
+    .main-area {
+        margin-left: 0;
+    }
+
+    .sidebar nav {
+        display: flex;
+        overflow-x: auto;
+        padding: 7px 0 3px;
+    }
+
+    .nav-link {
+        white-space: nowrap;
+        min-height: 36px;
+    }
+
+    .topbar {
+        position: relative;
+        padding: 9px 12px;
+        flex-wrap: wrap;
+    }
+
+    .topbar-right {
+        max-width: 100%;
+    }
+
+    .page-heading {
+        align-items: flex-start;
+        flex-direction: column;
+    }
+
+    .page-heading h1 {
+        font-size: 25px;
+    }
+
+    .auth-field {
+        min-width: min(100%, 220px);
+    }
+
+    #architecture .radial-legend {
+        grid-template-columns: 1fr;
+    }
+
+    #architecture .formation-visual {
+        padding: 10px 13px;
+    }
+
+    #architecture .radial-stage {
+        max-width: min(280px, 100%);
+    }
+
+    #architecture .radial-node {
+        width: 60px;
+        min-height: 32px;
+    }
+}
+
+@media (max-width: 480px) {
+    .auth-field {
+        min-width: 100%;
+    }
+
+    .auth-panel button {
+        width: 100%;
+    }
+
+    .topbar-subtitle {
+        font-size: 9px;
+    }
+
+    #architecture .radial-stage {
+        max-width: min(240px, 100%);
+    }
+
+    #architecture .radial-node {
+        width: 50px;
+        min-height: 29px;
+    }
+
+    #architecture .radial-node span {
+        font-size: 6px;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    html {
+        scroll-behavior: auto;
+    }
+
+    div.radial-orbit {
+        animation: none !important;
+    }
+}
+
+</style>
+<style id="vyurax-dual-formation-style">
+
+/* VYURAX dual-formation visual architecture */
+
+#architecture .vx-dual-matrix {
+    display: grid;
+    grid-template-columns:
+        minmax(0, 2.3fr) minmax(190px, 1fr);
+    gap: 12px;
+    align-items: stretch;
+}
+
+.vx-formation-pair {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+    min-width: 0;
+}
+
+.vx-formation {
+    min-width: 0;
+    padding: 9px;
+    border: 1px solid #27485f;
+    border-radius: 8px;
+    background-color: #081321;
+    background-image:
+        linear-gradient(
+            rgba(65,112,142,.05) 1px,
+            transparent 1px
+        ),
+        linear-gradient(
+            90deg,
+            rgba(65,112,142,.05) 1px,
+            transparent 1px
+        );
+    background-size: 20px 20px;
+}
+
+.vx-formation.primary {
+    border-top-color: #38def7;
+}
+
+.vx-formation.secondary {
+    border-top-color: #a18bff;
+}
+
+.vx-formation-heading {
+    display: grid;
+    gap: 3px;
+    text-align: center;
+}
+
+.vx-formation-heading strong {
+    font-size: 12px;
+    font-weight: 750;
+    letter-spacing: .08em;
+    overflow-wrap: anywhere;
+}
+
+.vx-formation.primary .vx-formation-heading strong {
+    color: #38def7;
+}
+
+.vx-formation.secondary .vx-formation-heading strong {
+    color: #a18bff;
+}
+
+.vx-formation-heading span {
+    color: var(--muted);
+    font-size: 9px;
+    letter-spacing: .04em;
+}
+
+.vx-formation-svg {
+    display: block;
+    width: 100%;
+    max-width: 340px;
+    height: auto;
+    margin: 3px auto;
+    overflow: visible;
+}
+
+.vx-layer-link {
+    cursor: pointer;
+}
+
+.vx-ring {
+    opacity: .63;
+    transition:
+        opacity .15s ease,
+        stroke-width .15s ease;
+    pointer-events: none;
+}
+
+.vx-layer-link:hover .vx-ring,
+.vx-layer-link:focus-visible .vx-ring {
+    stroke-width: 3;
+    opacity: 1;
+}
+
+.vx-formation-footer {
+    color: var(--muted);
+    font-size: 9px;
+    text-align: center;
+}
+
+.vx-layer-directory {
+    min-width: 0;
+    padding: 10px;
+    border: 1px solid #27485f;
+    border-radius: 8px;
+    background: #091522;
+}
+
+.vx-layer-directory h3 {
+    color: var(--cyan-soft);
+    font-size: 10px;
+    letter-spacing: .09em;
+    margin: 0 0 7px;
+}
+
+.vx-layer-navigation {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 6px;
+    margin-bottom: 3px;
+    border: 1px solid transparent;
+    border-radius: 5px;
+    min-height: 31px;
+    color: var(--text);
+}
+
+.vx-layer-navigation span {
+    flex: 0 0 26px;
+    color: var(--cyan);
+    font-size: 10px;
+    font-weight: 700;
+    text-align: center;
+    background: rgba(56,222,247,.07);
+    border-radius: 4px;
+}
+
+.vx-layer-navigation strong {
+    min-width: 0;
+    font-size: 11px;
+    font-weight: 600;
+    overflow-wrap: anywhere;
+}
+
+.vx-layer-navigation:hover,
+.vx-layer-navigation:focus-visible {
+    background: rgba(56,222,247,.07);
+    border-color: #38def7;
+}
+
+.vx-matrix-legend {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 7px 16px;
+    margin-top: 8px;
+    color: var(--muted);
+    font-size: 10px;
+}
+
+#architecture .formation-visual {
+    padding: 10px;
+}
+
+#architecture .visual-disclaimer {
+    line-height: 1.5;
+}
+
+@media (min-width: 1101px) {
+    .page-heading {
+        padding: 2px 0;
+        margin-bottom: 7px;
+    }
+
+    .page-heading h1 {
+        font-size: clamp(22px, 2vw, 30px);
+    }
+
+    .auth-panel {
+        padding: 6px 10px;
+    }
+
+    #overview ~ .metrics-grid .metric-card {
+        padding: 8px 12px;
+    }
+
+    #overview ~ .metrics-grid .metric-value {
+        font-size: 28px;
+    }
+}
+
+@media (max-width: 1100px) {
+    #architecture .vx-dual-matrix {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    .vx-layer-directory {
+        display: grid;
+        grid-template-columns:
+            repeat(2, minmax(0, 1fr));
+        gap: 4px;
+    }
+
+    .vx-layer-directory h3 {
+        grid-column: 1 / -1;
+    }
+}
+
+@media (max-width: 580px) {
+    .vx-formation-pair {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    .vx-layer-directory {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    .vx-formation-heading strong {
+        font-size: 11px;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .vx-ring {
+        transition: none !important;
+    }
+}
+
+</style>
+<style id="vyurax-component-intelligence-style">
+
+/* VYURAX authenticated component visualization */
+
+.vx-inspector {
+    margin: 10px 0 14px;
+    padding: 12px;
+    border: 1px solid #294c62;
+    border-radius: 8px;
+    background: linear-gradient(
+        140deg, #102235, #091421
+    );
+}
+
+.vx-inspector-heading {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 10px;
+}
+
+.vx-inspector-heading h3 {
+    font-size: 15px;
+}
+
+.vx-inspector-controls {
+    display: grid;
+    grid-template-columns:
+        repeat(3, minmax(0, 1fr));
+    gap: 9px;
+}
+
+.vx-inspector-controls label {
+    display: grid;
+    min-width: 0;
+    gap: 4px;
+    color: var(--muted);
+    font-size: 10px;
+}
+
+.vx-inspector-controls select {
+    min-width: 0;
+    width: 100%;
+    padding: 8px;
+    border: 1px solid #365870;
+    border-radius: 5px;
+    background: #081321;
+    color: var(--text);
+    font: inherit;
+    font-size: 12px;
+}
+
+.vx-inspector-details {
+    display: grid;
+    grid-template-columns:
+        repeat(4, minmax(0, 1fr));
+    gap: 8px;
+    margin-top: 10px;
+}
+
+.vx-inspector-details > div {
+    min-width: 0;
+    padding: 9px;
+    border: 1px solid #27485f;
+    border-radius: 5px;
+    background: #081321;
+}
+
+.vx-inspector-details span {
+    display: block;
+    color: var(--muted);
+    font-size: 10px;
+}
+
+.vx-inspector-details strong {
+    display: block;
+    margin-top: 4px;
+    font-size: 12px;
+    overflow-wrap: anywhere;
+}
+
+.vx-inspector-note {
+    margin-top: 8px;
+    color: var(--muted);
+    font-size: 10px;
+}
+
+[data-vx-role] {
+    cursor: pointer;
+    stroke: #8399ad;
+    stroke-width: 1.6px;
+}
+
+.vx-active-position[data-vx-state="unknown"] {
+    fill: #8399ad;
+}
+
+.vx-standby-position[data-vx-state="unknown"] {
+    fill: #081321;
+}
+
+[data-vx-role][data-vx-state="healthy"] {
+    stroke: #40e2a2;
+    fill: #40e2a2;
+}
+
+[data-vx-role][data-vx-state="degraded"] {
+    stroke: #f5bd62;
+    fill: #f5bd62;
+}
+
+[data-vx-role][data-vx-state="failed"] {
+    stroke: #ff6b85;
+    fill: #ff6b85;
+}
+
+[data-vx-role][data-vx-state="ambiguous"] {
+    stroke: #f5bd62;
+    fill: #081321;
+}
+
+[data-vx-role].vx-standby-position {
+    fill: #081321;
+}
+
+[data-vx-role][data-vx-selected="true"] {
+    stroke-width: 3px;
+    filter: drop-shadow(0 0 3px currentColor);
+}
+
+#vxComponentStatus[data-state="healthy"] {
+    color: var(--green);
+}
+
+#vxComponentStatus[data-state="degraded"],
+#vxComponentStatus[data-state="ambiguous"] {
+    color: var(--yellow);
+}
+
+#vxComponentStatus[data-state="failed"] {
+    color: var(--red);
+}
+
+@media (min-width: 1101px) and (max-height: 850px) {
+    .vx-formation-svg {
+        max-width: 260px;
+    }
+
+    .vx-layer-navigation {
+        min-height: 25px;
+        padding: 3px 5px;
+        margin-bottom: 2px;
+    }
+
+    .vx-formation-heading {
+        gap: 1px;
+    }
+
+    .vx-formation {
+        padding: 6px;
+    }
+
+    .page-content {
+        padding-top: 9px;
+    }
+}
+
+@media (max-width: 760px) {
+    .vx-inspector-details {
+        grid-template-columns:
+            repeat(2, minmax(0, 1fr));
+    }
+}
+
+@media (max-width: 480px) {
+    .vx-inspector-controls {
+        grid-template-columns: minmax(0, 1fr);
+    }
+}
+
+</style>
+<style id="vyurax-lifecycle-style">
+
+/* VYURAX defensive lifecycle intelligence */
+
+.vx-lifecycle-overview {
+    margin: 10px 0 14px;
+    padding: 12px;
+    border: 1px solid #29485f;
+    border-radius: 9px;
+    background: #091522;
+}
+
+.vx-lifecycle-heading {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-bottom: 10px;
+}
+
+.vx-lifecycle-heading h3 {
+    font-size: 16px;
+    margin: 4px 0;
+}
+
+.vx-lifecycle-grid {
+    display: grid;
+    grid-template-columns:
+        repeat(3, minmax(0, 1fr));
+    gap: 10px;
+}
+
+.vx-lifecycle-card {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    padding: 12px;
+    border: 1px solid #29485f;
+    border-top: 2px solid #38def7;
+    border-radius: 7px;
+    background: linear-gradient(
+        145deg, #102337, #081321
+    );
+}
+
+.vx-lifecycle-code {
+    color: #38def7;
+    font-size: 21px;
+    font-weight: 800;
+    letter-spacing: .06em;
+}
+
+.vx-acrr-card {
+    border-top-color: #a18bff;
+}
+
+.vx-acrr-card .vx-lifecycle-code {
+    color: #a18bff;
+}
+
+.vx-lifecycle-caption {
+    margin-bottom: 10px;
+    color: var(--muted);
+    font-size: 11px;
+}
+
+.vx-lifecycle-metric {
+    display: grid;
+    gap: 5px;
+    padding: 9px;
+    border: 1px solid #27485f;
+    border-radius: 5px;
+    background: #081321;
+}
+
+.vx-lifecycle-metric span {
+    color: var(--muted);
+    font-size: 10px;
+}
+
+.vx-lifecycle-metric strong {
+    color: var(--text);
+    font-size: 17px;
+    overflow-wrap: anywhere;
+}
+
+.vx-lifecycle-summary {
+    flex: 1;
+    margin: 9px 0;
+    min-height: 45px;
+    color: var(--muted);
+    font-size: 11px;
+    line-height: 1.6;
+    white-space: pre-line;
+    overflow-wrap: anywhere;
+}
+
+.vx-lifecycle-summary .vx-summary-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 8px;
+    padding: 4px 0;
+    border-bottom: 1px solid #20394c;
+}
+
+.vx-summary-row strong {
+    text-align: right;
+    color: var(--text);
+}
+
+.vx-lifecycle-card a {
+    color: var(--cyan-soft);
+    font-size: 11px;
+    font-weight: 650;
+    text-decoration: none;
+}
+
+.vx-lifecycle-card a:hover {
+    text-decoration: underline;
+}
+
+.vx-lifecycle-note {
+    margin-top: 9px;
+    color: var(--muted);
+    font-size: 10px;
+    line-height: 1.5;
+}
+
+@media (max-width: 1000px) {
+    .vx-lifecycle-grid {
+        grid-template-columns: minmax(0, 1fr);
+    }
+}
+
+</style>
+<style id="vyurax-soc-intelligence-style">
+
+/* VYURAX SOC intelligence presentation */
+
+.vx-soc-intelligence {
+    margin: 10px 0 14px;
+    padding: 12px;
+    border: 1px solid #29485f;
+    border-radius: 9px;
+    background: #091522;
+}
+
+.vx-soc-grid {
+    display: grid;
+    grid-template-columns:
+        repeat(3, minmax(0, 1fr));
+    gap: 10px;
+}
+
+.vx-soc-card {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    padding: 12px;
+    border: 1px solid #29485f;
+    border-top: 2px solid #38def7;
+    border-radius: 7px;
+    background: linear-gradient(
+        145deg, #102337, #081321
+    );
+}
+
+.vx-soc-title {
+    color: #38def7;
+    font-weight: 750;
+    letter-spacing: .09em;
+    font-size: 12px;
+    margin-bottom: 10px;
+}
+
+.vx-soc-ai {
+    border-top-color: #a18bff;
+}
+
+.vx-soc-ai .vx-soc-title {
+    color: #a18bff;
+}
+
+.vx-soc-health {
+    border-top-color: #619cff;
+}
+
+.vx-soc-health .vx-soc-title {
+    color: #87b9ff;
+}
+
+.vx-soc-card a {
+    color: var(--cyan-soft);
+    font-size: 11px;
+    font-weight: 650;
+    text-decoration: none;
+}
+
+.vx-soc-card a:hover {
+    text-decoration: underline;
+}
+
+.vx-soc-card .vx-authority-restricted {
+    color: #f5bd62;
+}
+
+.vx-soc-card .vx-lifecycle-summary {
+    min-height: 48px;
+    max-height: 240px;
+    overflow-y: auto;
+}
+
+@media (max-width: 1000px) {
+    .vx-soc-grid {
+        grid-template-columns: minmax(0, 1fr);
+    }
+}
+
+</style>
 </head>
 
 
@@ -1407,6 +2773,13 @@
             <a class="nav-link" href="#cadr"><span class="nav-icon">⤢</span> CADR Operations</a>
             <a class="nav-link" href="#layer1-monitoring"><span class="nav-icon">◈</span> Layer 1 Monitoring</a>
             <a class="nav-link" href="#layer2-monitoring"><span class="nav-icon">◈</span> Layer 2 Monitoring</a>
+            <a class="nav-link" href="#layer3MonitoringPanel"><span class="nav-icon">◈</span> Layer 3 Monitoring</a>
+            <a class="nav-link" href="#layer4MonitoringPanel"><span class="nav-icon">◈</span> Layer 4 Monitoring</a>
+            <a class="nav-link" href="#layer5MonitoringPanel"><span class="nav-icon">◈</span> Layer 5 Monitoring</a>
+            <a class="nav-link" href="#layer6MonitoringPanel"><span class="nav-icon">◈</span> Layer 6 Monitoring</a>
+            <a class="nav-link" href="#layer7MonitoringPanel"><span class="nav-icon">◈</span> Layer 7 Monitoring</a>
+            <a class="nav-link" href="#layer8MonitoringPanel"><span class="nav-icon">◈</span> Layer 8 Monitoring</a>
+            <a class="nav-link" href="#aiMonitoringPanel"><span class="nav-icon">◇</span> AI Advisory</a>
             <a class="nav-link" href="#acrr"><span class="nav-icon">⛨</span> ACRR Monitoring</a>
             <a class="nav-link" href="#events"><span class="nav-icon">⌁</span> Event Monitoring</a>
             <a class="nav-link" href="#firewall-audit"><span class="nav-icon">▤</span> Firewall Audit</a>
@@ -1414,7 +2787,7 @@
         </nav>
 
         <div class="sidebar-footer">
-            <div>PROJECT <strong>VYURAX v0.3</strong></div>
+            <div>PROJECT <strong>VYURAX</strong></div>
             <div>MODE: READ-ONLY MONITORING</div>
             <div>LOCAL SECURITY OPERATIONS</div>
         </div>
@@ -1428,8 +2801,8 @@
             </div>
             <div class="topbar-right">
                 <div class="connection-indicator">
-                    <span class="status-dot"></span>
-                    <span>MONITORING INTERFACE</span>
+                    <span class="status-dot" aria-hidden="true"></span>
+                    <span>READ-ONLY MONITORING</span>
                 </div>
                 <button id="refreshButton" class="primary-button" type="button">
                     ↻ Refresh Monitoring
@@ -1441,10 +2814,10 @@
             <section class="page-heading" id="overview">
                 <div>
                     <div class="eyebrow">VYURAX / SECURITY INTELLIGENCE</div>
-                    <h1>SOC Command Dashboard</h1>
+                    <h1>Cyber Defense Command Center</h1>
                     <div class="section-caption">Unified visibility across the eight-layer defense architecture</div>
                 </div>
-                <span class="badge">PROTOTYPE v0.3</span>
+                <span class="badge">RESEARCH PROTOTYPE</span>
             </section>
 
             <section class="auth-panel">
@@ -1507,51 +2880,317 @@
                         <span>8 LAYERS · 2 OPPOSING FORMATIONS</span>
                     </div>
 
-                    <div class="radial-layout">
-                        <div class="radial-stage" role="img" aria-label="Conceptual diagram of eight defensive layers surrounded by clockwise primary and anticlockwise secondary formation rings">
-                            <div class="radial-orbit primary"></div>
-                            <div class="radial-orbit secondary"></div>
 
-                            <div class="radial-center">
-                                <strong>VYURAX</strong>
-                                <span>DEFENSE CORE</span>
-                            </div>
+<div class="radial-layout command-matrix vx-dual-matrix">
+    <div class="vx-formation-pair">
 
-                            <div class="radial-node"><strong>L1</strong><span>PERIMETER</span></div>
-                            <div class="radial-node"><strong>L2</strong><span>NETWORK</span></div>
-                            <div class="radial-node"><strong>L3</strong><span>IDENTITY</span></div>
-                            <div class="radial-node"><strong>L4</strong><span>ENDPOINT</span></div>
-                            <div class="radial-node"><strong>L5</strong><span>APPLICATION</span></div>
-                            <div class="radial-node"><strong>L6</strong><span>DATA</span></div>
-                            <div class="radial-node"><strong>L7</strong><span>PRIVILEGED</span></div>
-                            <div class="radial-node"><strong>L8</strong><span>CRITICAL</span></div>
-                        </div>
+    <article class="vx-formation primary">
+        <header class="vx-formation-heading">
+            <strong>CHAKRAVYUHAM</strong>
+            <span>CLOCKWISE · L1 → L8</span>
+        </header>
+        <svg class="vx-formation-svg" viewBox="0 0 320 285" role="group" aria-label="CHAKRAVYUHAM interactive layer navigation" xmlns="http://www.w3.org/2000/svg"><circle cx="160" cy="138" r="127" fill="none" stroke="#29485c" stroke-dasharray="2 5"/><circle cx="160" cy="138" r="116" fill="none" stroke="#29485c" stroke-dasharray="1 5"/><a href="#layer1-monitoring" class="vx-layer-link" aria-label="CHAKRAVYUHAM: Layer 1 — External Perimeter"><title>CHAKRAVYUHAM: Layer 1 — External Perimeter. Open monitoring panel.</title><circle cx="160" cy="138" r="108" class="vx-ring-hit" fill="none" stroke="transparent" stroke-width="9"/><circle cx="160" cy="138" r="108" class="vx-ring radial-orbit primary" stroke="#38def7" fill="none" stroke-width="1.3"/><circle cx="160.00" cy="30.00" r="3.7" class="vx-active-position" data-vx-formation="primary" data-vx-layer="1" data-vx-role="ACTIVE" data-vx-state="unknown" fill="#38def7" stroke="#38def7"/><circle cx="267.10" cy="151.92" r="3.7" class="vx-standby-position" data-vx-formation="primary" data-vx-layer="1" data-vx-role="STANDBY" data-vx-state="unknown" fill="#081321" stroke="#38def7" stroke-width="1.5"/></a><a href="#layer2-monitoring" class="vx-layer-link" aria-label="CHAKRAVYUHAM: Layer 2 — Network Segmentation"><title>CHAKRAVYUHAM: Layer 2 — Network Segmentation. Open monitoring panel.</title><circle cx="160" cy="138" r="97" class="vx-ring-hit" fill="none" stroke="transparent" stroke-width="9"/><circle cx="160" cy="138" r="97" class="vx-ring" stroke="#38def7" fill="none" stroke-width="1.3"/><circle cx="228.22" cy="69.04" r="3.7" class="vx-active-position" data-vx-formation="primary" data-vx-layer="2" data-vx-role="ACTIVE" data-vx-state="unknown" fill="#38def7" stroke="#38def7"/><circle cx="219.59" cy="214.53" r="3.7" class="vx-standby-position" data-vx-formation="primary" data-vx-layer="2" data-vx-role="STANDBY" data-vx-state="unknown" fill="#081321" stroke="#38def7" stroke-width="1.5"/></a><a href="#layer3MonitoringPanel" class="vx-layer-link" aria-label="CHAKRAVYUHAM: Layer 3 — Identity and Access"><title>CHAKRAVYUHAM: Layer 3 — Identity and Access. Open monitoring panel.</title><circle cx="160" cy="138" r="86" class="vx-ring-hit" fill="none" stroke="transparent" stroke-width="9"/><circle cx="160" cy="138" r="86" class="vx-ring" stroke="#38def7" fill="none" stroke-width="1.3"/><circle cx="245.99" cy="137.07" r="3.7" class="vx-active-position" data-vx-formation="primary" data-vx-layer="3" data-vx-role="ACTIVE" data-vx-state="unknown" fill="#38def7" stroke="#38def7"/><circle cx="149.84" cy="223.40" r="3.7" class="vx-standby-position" data-vx-formation="primary" data-vx-layer="3" data-vx-role="STANDBY" data-vx-state="unknown" fill="#081321" stroke="#38def7" stroke-width="1.5"/></a><a href="#layer4MonitoringPanel" class="vx-layer-link" aria-label="CHAKRAVYUHAM: Layer 4 — Endpoint and Workload"><title>CHAKRAVYUHAM: Layer 4 — Endpoint and Workload. Open monitoring panel.</title><circle cx="160" cy="138" r="75" class="vx-ring-hit" fill="none" stroke="transparent" stroke-width="9"/><circle cx="160" cy="138" r="75" class="vx-ring" stroke="#38def7" fill="none" stroke-width="1.3"/><circle cx="213.88" cy="190.17" r="3.7" class="vx-active-position" data-vx-formation="primary" data-vx-layer="4" data-vx-role="ACTIVE" data-vx-state="unknown" fill="#38def7" stroke="#38def7"/><circle cx="101.32" cy="184.71" r="3.7" class="vx-standby-position" data-vx-formation="primary" data-vx-layer="4" data-vx-role="STANDBY" data-vx-state="unknown" fill="#081321" stroke="#38def7" stroke-width="1.5"/></a><a href="#layer5MonitoringPanel" class="vx-layer-link" aria-label="CHAKRAVYUHAM: Layer 5 — Application Security"><title>CHAKRAVYUHAM: Layer 5 — Application Security. Open monitoring panel.</title><circle cx="160" cy="138" r="64" class="vx-ring-hit" fill="none" stroke="transparent" stroke-width="9"/><circle cx="160" cy="138" r="64" class="vx-ring" stroke="#38def7" fill="none" stroke-width="1.3"/><circle cx="161.38" cy="201.99" r="3.7" class="vx-active-position" data-vx-formation="primary" data-vx-layer="5" data-vx-role="ACTIVE" data-vx-state="unknown" fill="#38def7" stroke="#38def7"/><circle cx="96.37" cy="131.13" r="3.7" class="vx-standby-position" data-vx-formation="primary" data-vx-layer="5" data-vx-role="STANDBY" data-vx-state="unknown" fill="#081321" stroke="#38def7" stroke-width="1.5"/></a><a href="#layer6MonitoringPanel" class="vx-layer-link" aria-label="CHAKRAVYUHAM: Layer 6 — Data Protection"><title>CHAKRAVYUHAM: Layer 6 — Data Protection. Open monitoring panel.</title><circle cx="160" cy="138" r="53" class="vx-ring-hit" fill="none" stroke="transparent" stroke-width="9"/><circle cx="160" cy="138" r="53" class="vx-ring" stroke="#38def7" fill="none" stroke-width="1.3"/><circle cx="123.55" cy="176.47" r="3.7" class="vx-active-position" data-vx-formation="primary" data-vx-layer="6" data-vx-role="ACTIVE" data-vx-state="unknown" fill="#38def7" stroke="#38def7"/><circle cx="126.54" cy="96.90" r="3.7" class="vx-standby-position" data-vx-formation="primary" data-vx-layer="6" data-vx-role="STANDBY" data-vx-state="unknown" fill="#081321" stroke="#38def7" stroke-width="1.5"/></a><a href="#layer7MonitoringPanel" class="vx-layer-link" aria-label="CHAKRAVYUHAM: Layer 7 — Privileged Infrastructure"><title>CHAKRAVYUHAM: Layer 7 — Privileged Infrastructure. Open monitoring panel.</title><circle cx="160" cy="138" r="42" class="vx-ring-hit" fill="none" stroke="transparent" stroke-width="9"/><circle cx="160" cy="138" r="42" class="vx-ring" stroke="#38def7" fill="none" stroke-width="1.3"/><circle cx="118.02" cy="139.36" r="3.7" class="vx-active-position" data-vx-formation="primary" data-vx-layer="7" data-vx-role="ACTIVE" data-vx-state="unknown" fill="#38def7" stroke="#38def7"/><circle cx="164.06" cy="96.20" r="3.7" class="vx-standby-position" data-vx-formation="primary" data-vx-layer="7" data-vx-role="STANDBY" data-vx-state="unknown" fill="#081321" stroke="#38def7" stroke-width="1.5"/></a><a href="#layer8MonitoringPanel" class="vx-layer-link" aria-label="CHAKRAVYUHAM: Layer 8 — Critical Asset Protection"><title>CHAKRAVYUHAM: Layer 8 — Critical Asset Protection. Open monitoring panel.</title><circle cx="160" cy="138" r="31" class="vx-ring-hit" fill="none" stroke="transparent" stroke-width="9"/><circle cx="160" cy="138" r="31" class="vx-ring" stroke="#38def7" fill="none" stroke-width="1.3"/><circle cx="137.27" cy="116.92" r="3.7" class="vx-active-position" data-vx-formation="primary" data-vx-layer="8" data-vx-role="ACTIVE" data-vx-state="unknown" fill="#38def7" stroke="#38def7"/><circle cx="183.83" cy="118.17" r="3.7" class="vx-standby-position" data-vx-formation="primary" data-vx-layer="8" data-vx-role="STANDBY" data-vx-state="unknown" fill="#081321" stroke="#38def7" stroke-width="1.5"/></a><path d="M160 6 A132 132 0 0 1 292 138 M286 129 L292 138 L298 129" stroke="#38def7" stroke-width="1.6" fill="none" pointer-events="none"/><circle cx="160" cy="138" r="23" fill="#12283b" stroke="#38def7"/><text x="160" y="135" text-anchor="middle" fill="#edf7ff" font-size="9" font-weight="700">VYURAX</text><text x="160" y="147" text-anchor="middle" fill="#9aadc4" font-size="7">CORE</text></svg>
+        <div class="vx-formation-footer">
+            8 layers · 16 logical component positions
+        </div>
+    </article>
 
-                        <div class="radial-legend">
-                            <div class="legend-item">
-                                <span class="legend-marker primary"></span>
-                                <div>
-                                    <strong>CHAKRAVYUHAM</strong>
-                                    <p>Primary defensive formation. Clockwise progression from Layer 1 to Layer 8.</p>
-                                </div>
-                            </div>
 
-                            <div class="legend-item">
-                                <span class="legend-marker secondary"></span>
-                                <div>
-                                    <strong>CHAKRASHAKATA</strong>
-                                    <p>Secondary defensive formation. Anticlockwise progression from Layer 8 to Layer 1.</p>
-                                </div>
-                            </div>
-                        </div>
-                    </div>
+    <article class="vx-formation secondary">
+        <header class="vx-formation-heading">
+            <strong>CHAKRASHAKATA</strong>
+            <span>ANTICLOCKWISE · L8 → L1</span>
+        </header>
+        <svg class="vx-formation-svg" viewBox="0 0 320 285" role="group" aria-label="CHAKRASHAKATA interactive layer navigation" xmlns="http://www.w3.org/2000/svg"><circle cx="160" cy="138" r="127" fill="none" stroke="#29485c" stroke-dasharray="2 5"/><circle cx="160" cy="138" r="116" fill="none" stroke="#29485c" stroke-dasharray="1 5"/><a href="#layer1-monitoring" class="vx-layer-link" aria-label="CHAKRASHAKATA: Layer 1 — External Perimeter"><title>CHAKRASHAKATA: Layer 1 — External Perimeter. Open monitoring panel.</title><circle cx="160" cy="138" r="108" class="vx-ring-hit" fill="none" stroke="transparent" stroke-width="9"/><circle cx="160" cy="138" r="108" class="vx-ring radial-orbit secondary" stroke="#a18bff" fill="none" stroke-width="1.3"/><circle cx="160.00" cy="30.00" r="3.7" class="vx-active-position" data-vx-formation="secondary" data-vx-layer="1" data-vx-role="ACTIVE" data-vx-state="unknown" fill="#a18bff" stroke="#a18bff"/><circle cx="52.90" cy="151.92" r="3.7" class="vx-standby-position" data-vx-formation="secondary" data-vx-layer="1" data-vx-role="STANDBY" data-vx-state="unknown" fill="#081321" stroke="#a18bff" stroke-width="1.5"/></a><a href="#layer2-monitoring" class="vx-layer-link" aria-label="CHAKRASHAKATA: Layer 2 — Network Segmentation"><title>CHAKRASHAKATA: Layer 2 — Network Segmentation. Open monitoring panel.</title><circle cx="160" cy="138" r="97" class="vx-ring-hit" fill="none" stroke="transparent" stroke-width="9"/><circle cx="160" cy="138" r="97" class="vx-ring" stroke="#a18bff" fill="none" stroke-width="1.3"/><circle cx="91.78" cy="69.04" r="3.7" class="vx-active-position" data-vx-formation="secondary" data-vx-layer="2" data-vx-role="ACTIVE" data-vx-state="unknown" fill="#a18bff" stroke="#a18bff"/><circle cx="100.41" cy="214.53" r="3.7" class="vx-standby-position" data-vx-formation="secondary" data-vx-layer="2" data-vx-role="STANDBY" data-vx-state="unknown" fill="#081321" stroke="#a18bff" stroke-width="1.5"/></a><a href="#layer3MonitoringPanel" class="vx-layer-link" aria-label="CHAKRASHAKATA: Layer 3 — Identity and Access"><title>CHAKRASHAKATA: Layer 3 — Identity and Access. Open monitoring panel.</title><circle cx="160" cy="138" r="86" class="vx-ring-hit" fill="none" stroke="transparent" stroke-width="9"/><circle cx="160" cy="138" r="86" class="vx-ring" stroke="#a18bff" fill="none" stroke-width="1.3"/><circle cx="74.01" cy="137.07" r="3.7" class="vx-active-position" data-vx-formation="secondary" data-vx-layer="3" data-vx-role="ACTIVE" data-vx-state="unknown" fill="#a18bff" stroke="#a18bff"/><circle cx="170.16" cy="223.40" r="3.7" class="vx-standby-position" data-vx-formation="secondary" data-vx-layer="3" data-vx-role="STANDBY" data-vx-state="unknown" fill="#081321" stroke="#a18bff" stroke-width="1.5"/></a><a href="#layer4MonitoringPanel" class="vx-layer-link" aria-label="CHAKRASHAKATA: Layer 4 — Endpoint and Workload"><title>CHAKRASHAKATA: Layer 4 — Endpoint and Workload. Open monitoring panel.</title><circle cx="160" cy="138" r="75" class="vx-ring-hit" fill="none" stroke="transparent" stroke-width="9"/><circle cx="160" cy="138" r="75" class="vx-ring" stroke="#a18bff" fill="none" stroke-width="1.3"/><circle cx="106.12" cy="190.17" r="3.7" class="vx-active-position" data-vx-formation="secondary" data-vx-layer="4" data-vx-role="ACTIVE" data-vx-state="unknown" fill="#a18bff" stroke="#a18bff"/><circle cx="218.68" cy="184.71" r="3.7" class="vx-standby-position" data-vx-formation="secondary" data-vx-layer="4" data-vx-role="STANDBY" data-vx-state="unknown" fill="#081321" stroke="#a18bff" stroke-width="1.5"/></a><a href="#layer5MonitoringPanel" class="vx-layer-link" aria-label="CHAKRASHAKATA: Layer 5 — Application Security"><title>CHAKRASHAKATA: Layer 5 — Application Security. Open monitoring panel.</title><circle cx="160" cy="138" r="64" class="vx-ring-hit" fill="none" stroke="transparent" stroke-width="9"/><circle cx="160" cy="138" r="64" class="vx-ring" stroke="#a18bff" fill="none" stroke-width="1.3"/><circle cx="158.62" cy="201.99" r="3.7" class="vx-active-position" data-vx-formation="secondary" data-vx-layer="5" data-vx-role="ACTIVE" data-vx-state="unknown" fill="#a18bff" stroke="#a18bff"/><circle cx="223.63" cy="131.13" r="3.7" class="vx-standby-position" data-vx-formation="secondary" data-vx-layer="5" data-vx-role="STANDBY" data-vx-state="unknown" fill="#081321" stroke="#a18bff" stroke-width="1.5"/></a><a href="#layer6MonitoringPanel" class="vx-layer-link" aria-label="CHAKRASHAKATA: Layer 6 — Data Protection"><title>CHAKRASHAKATA: Layer 6 — Data Protection. Open monitoring panel.</title><circle cx="160" cy="138" r="53" class="vx-ring-hit" fill="none" stroke="transparent" stroke-width="9"/><circle cx="160" cy="138" r="53" class="vx-ring" stroke="#a18bff" fill="none" stroke-width="1.3"/><circle cx="196.45" cy="176.47" r="3.7" class="vx-active-position" data-vx-formation="secondary" data-vx-layer="6" data-vx-role="ACTIVE" data-vx-state="unknown" fill="#a18bff" stroke="#a18bff"/><circle cx="193.46" cy="96.90" r="3.7" class="vx-standby-position" data-vx-formation="secondary" data-vx-layer="6" data-vx-role="STANDBY" data-vx-state="unknown" fill="#081321" stroke="#a18bff" stroke-width="1.5"/></a><a href="#layer7MonitoringPanel" class="vx-layer-link" aria-label="CHAKRASHAKATA: Layer 7 — Privileged Infrastructure"><title>CHAKRASHAKATA: Layer 7 — Privileged Infrastructure. Open monitoring panel.</title><circle cx="160" cy="138" r="42" class="vx-ring-hit" fill="none" stroke="transparent" stroke-width="9"/><circle cx="160" cy="138" r="42" class="vx-ring" stroke="#a18bff" fill="none" stroke-width="1.3"/><circle cx="201.98" cy="139.36" r="3.7" class="vx-active-position" data-vx-formation="secondary" data-vx-layer="7" data-vx-role="ACTIVE" data-vx-state="unknown" fill="#a18bff" stroke="#a18bff"/><circle cx="155.94" cy="96.20" r="3.7" class="vx-standby-position" data-vx-formation="secondary" data-vx-layer="7" data-vx-role="STANDBY" data-vx-state="unknown" fill="#081321" stroke="#a18bff" stroke-width="1.5"/></a><a href="#layer8MonitoringPanel" class="vx-layer-link" aria-label="CHAKRASHAKATA: Layer 8 — Critical Asset Protection"><title>CHAKRASHAKATA: Layer 8 — Critical Asset Protection. Open monitoring panel.</title><circle cx="160" cy="138" r="31" class="vx-ring-hit" fill="none" stroke="transparent" stroke-width="9"/><circle cx="160" cy="138" r="31" class="vx-ring" stroke="#a18bff" fill="none" stroke-width="1.3"/><circle cx="182.73" cy="116.92" r="3.7" class="vx-active-position" data-vx-formation="secondary" data-vx-layer="8" data-vx-role="ACTIVE" data-vx-state="unknown" fill="#a18bff" stroke="#a18bff"/><circle cx="136.17" cy="118.17" r="3.7" class="vx-standby-position" data-vx-formation="secondary" data-vx-layer="8" data-vx-role="STANDBY" data-vx-state="unknown" fill="#081321" stroke="#a18bff" stroke-width="1.5"/></a><path d="M160 6 A132 132 0 0 0 28 138 M22 129 L28 138 L34 129" stroke="#a18bff" stroke-width="1.6" fill="none" pointer-events="none"/><circle cx="160" cy="138" r="23" fill="#12283b" stroke="#a18bff"/><text x="160" y="135" text-anchor="middle" fill="#edf7ff" font-size="9" font-weight="700">VYURAX</text><text x="160" y="147" text-anchor="middle" fill="#9aadc4" font-size="7">CORE</text></svg>
+        <div class="vx-formation-footer">
+            8 layers · 16 logical component positions
+        </div>
+    </article>
 
-                    <div class="visual-disclaimer">
+    </div>
+    <aside class="vx-layer-directory"
+           aria-label="Security layer navigation">
+        <h3>SECURITY LAYERS</h3>
+        <a href="#layer1-monitoring" class="vx-layer-navigation"><span>L1</span><strong>External Perimeter</strong></a><a href="#layer2-monitoring" class="vx-layer-navigation"><span>L2</span><strong>Network Segmentation</strong></a><a href="#layer3MonitoringPanel" class="vx-layer-navigation"><span>L3</span><strong>Identity and Access</strong></a><a href="#layer4MonitoringPanel" class="vx-layer-navigation"><span>L4</span><strong>Endpoint and Workload</strong></a><a href="#layer5MonitoringPanel" class="vx-layer-navigation"><span>L5</span><strong>Application Security</strong></a><a href="#layer6MonitoringPanel" class="vx-layer-navigation"><span>L6</span><strong>Data Protection</strong></a><a href="#layer7MonitoringPanel" class="vx-layer-navigation"><span>L7</span><strong>Privileged Infrastructure</strong></a><a href="#layer8MonitoringPanel" class="vx-layer-navigation"><span>L8</span><strong>Critical Asset Protection</strong></a>
+    </aside>
+</div>
+<div class="vx-matrix-legend">
+    <span>● Active role position</span>
+    <span>○ Standby role position</span>
+    <span>Role positions · Reported status when authenticated</span>
+</div>
+<div class="visual-disclaimer">
                         ARCHITECTURAL VISUALIZATION · ANIMATIONS ARE DECORATIVE · NO LIVE ROTATION OR FAILOVER
                     </div>
                 </div>
 
-                <div class="content-grid" id="componentFormations">
+
+
+
+<section id="vxSOCIntelligence"
+         class="vx-soc-intelligence"
+         aria-labelledby="vxSOCHeading">
+
+    <header class="vx-lifecycle-heading">
+        <div>
+            <div class="eyebrow">
+                SECURITY OPERATIONS INTELLIGENCE
+            </div>
+            <h3 id="vxSOCHeading">
+                SOC Intelligence Center
+            </h3>
+        </div>
+        <span class="badge">READ ONLY</span>
+    </header>
+
+    <div class="vx-soc-grid">
+
+        <article class="vx-soc-card">
+
+            <div class="vx-soc-title">
+                EVENT INTELLIGENCE
+            </div>
+
+            <div class="vx-lifecycle-metric">
+                <span>Pending security events</span>
+                <strong id="vxSOCPending">—</strong>
+            </div>
+
+            <div id="vxSOCEventSummary"
+                 class="vx-lifecycle-summary"
+                 aria-live="polite">
+                Awaiting authenticated collection.
+            </div>
+
+            <a href="#events">
+                Inspect event monitoring →
+            </a>
+
+        </article>
+
+        <article class="vx-soc-card vx-soc-ai">
+
+            <div class="vx-soc-title">
+                AI SECURITY ADVISORY
+            </div>
+
+            <div class="vx-lifecycle-metric">
+                <span>Operational execution</span>
+                <strong class="vx-authority-restricted">
+                    RESTRICTED
+                </strong>
+            </div>
+
+            <div id="vxSOCAIStatus"
+                 class="vx-lifecycle-summary"
+                 aria-live="polite">
+                Awaiting authenticated collection.
+            </div>
+
+            <a href="#aiMonitoringPanel">
+                Inspect AI advisory status →
+            </a>
+
+        </article>
+
+        <article class="vx-soc-card vx-soc-health">
+
+            <div class="vx-soc-title">
+                MONITORING AVAILABILITY
+            </div>
+
+            <div class="vx-lifecycle-metric">
+                <span>Available monitoring sources</span>
+                <strong id="vxSOCSources">—</strong>
+            </div>
+
+            <div id="vxSOCSourceSummary"
+                 class="vx-lifecycle-summary"
+                 aria-live="polite">
+                Awaiting authenticated collection.
+            </div>
+
+            <a href="#diagnostics">
+                Inspect monitoring diagnostics →
+            </a>
+
+        </article>
+
+    </div>
+
+    <div class="vx-lifecycle-note">
+        Event totals and monitoring summaries are
+        derived from existing dashboard data.
+        No simulated attack timeline, live AI inference,
+        independent trust verification or operational
+        execution is implied.
+    </div>
+
+</section>
+
+<section id="vxLifecycleOverview"
+         class="vx-lifecycle-overview"
+         aria-labelledby="vxLifecycleHeading">
+
+    <header class="vx-lifecycle-heading">
+        <div>
+            <div class="eyebrow">
+                DEFENSIVE LIFECYCLE INTELLIGENCE
+            </div>
+            <h3 id="vxLifecycleHeading">
+                Recovery &amp; Adaptive Defense
+            </h3>
+        </div>
+        <span class="badge">READ ONLY</span>
+    </header>
+
+    <div class="vx-lifecycle-grid">
+
+        <article class="vx-lifecycle-card">
+            <div class="vx-lifecycle-code">ASLFR</div>
+            <div class="vx-lifecycle-caption">
+                Continuity recovery
+            </div>
+
+            <div class="vx-lifecycle-metric">
+                <span>Unresolved recovery records</span>
+                <strong id="vxRecoveryCount">—</strong>
+            </div>
+
+            <div id="vxRecoverySummary"
+                 class="vx-lifecycle-summary">
+                Awaiting monitoring data.
+            </div>
+
+            <a href="#aslfr">Inspect recovery records →</a>
+        </article>
+
+        <article class="vx-lifecycle-card vx-acrr-card">
+            <div class="vx-lifecycle-code">ACRR</div>
+            <div class="vx-lifecycle-caption">
+                Remediation and reintegration
+            </div>
+
+            <div class="vx-lifecycle-metric">
+                <span>Historical monitoring</span>
+                <strong>READ ONLY</strong>
+            </div>
+
+            <div id="vxRemediationSummary"
+                 class="vx-lifecycle-summary">
+                Awaiting monitoring data.
+            </div>
+
+            <a href="#acrr">Inspect remediation evidence →</a>
+        </article>
+
+        <article class="vx-lifecycle-card">
+            <div class="vx-lifecycle-code">CADR</div>
+            <div class="vx-lifecycle-caption">
+                Adaptive defensive rotation
+            </div>
+
+            <div class="vx-lifecycle-metric">
+                <span>Rotation monitoring</span>
+                <strong>RESTRICTED</strong>
+            </div>
+
+            <div id="vxRotationSummary"
+                 class="vx-lifecycle-summary">
+                Awaiting monitoring data.
+            </div>
+
+            <a href="#cadr">Inspect rotation history →</a>
+        </article>
+
+    </div>
+
+    <div class="vx-lifecycle-note">
+        Monitoring summaries only.
+        Recovery, remediation and rotation execution
+        are not enabled by this interface.
+        Historical evidence does not establish
+        independent operational authorization.
+    </div>
+
+</section>
+
+<section id="vxComponentInspector"
+         class="vx-inspector"
+         aria-labelledby="vxInspectorHeading">
+
+    <div class="vx-inspector-heading">
+        <div>
+            <div class="eyebrow">
+                COMPONENT INTELLIGENCE
+            </div>
+            <h3 id="vxInspectorHeading">
+                Defense Component Explorer
+            </h3>
+        </div>
+        <span class="badge">READ ONLY</span>
+    </div>
+
+    <div class="vx-inspector-controls">
+        <label>
+            Formation
+            <select id="vxFormationSelect">
+                <option value="primary">
+                    Chakravyuham
+                </option>
+                <option value="secondary">
+                    Chakrashakata
+                </option>
+            </select>
+        </label>
+
+        <label>
+            Security layer
+            <select id="vxLayerSelect">
+                <option value="1">L1 — External Perimeter</option><option value="2">L2 — Network Segmentation</option><option value="3">L3 — Identity and Access</option><option value="4">L4 — Endpoint and Workload</option><option value="5">L5 — Application Security</option><option value="6">L6 — Data Protection</option><option value="7">L7 — Privileged Infrastructure</option><option value="8">L8 — Critical Asset Protection</option>
+            </select>
+        </label>
+
+        <label>
+            Role
+            <select id="vxRoleSelect">
+                <option value="ACTIVE">Active</option>
+                <option value="STANDBY">Standby</option>
+            </select>
+        </label>
+    </div>
+
+    <div class="vx-inspector-details"
+         aria-live="polite">
+        <div>
+            <span>Component identity</span>
+            <strong id="vxComponentIdentity">—</strong>
+        </div>
+        <div>
+            <span>Reported role</span>
+            <strong id="vxComponentRole">—</strong>
+        </div>
+        <div>
+            <span>Reported status</span>
+            <strong id="vxComponentStatus">Unavailable</strong>
+        </div>
+        <div>
+            <span>Collection status</span>
+            <strong id="vxComponentCollection">
+                Awaiting authenticated monitoring
+            </strong>
+        </div>
+    </div>
+
+    <div class="vx-inspector-note">
+        Best-effort runtime snapshot.
+        Reported component status does not independently
+        establish component integrity or trust.
+        Operational execution remains unauthorized.
+    </div>
+</section>
+
+<div class="content-grid" id="componentFormations">
                     <div class="empty-state">Awaiting authenticated component telemetry...</div>
                 </div>
             </section>
@@ -1885,7 +3524,7 @@
 
             <footer>
                 VYURAX SOC Command Center | Security Monitoring |
-                Read-only dashboard | Prototype v0.3
+                Read-only dashboard | Research Prototype
             </footer>
 
 <section id="layer3MonitoringPanel" class="panel"
@@ -2106,10 +3745,427 @@ function renderSources(health) {
         `).join("") || "No source information available.";
 }
 
+
+/* VYURAX read-only component intelligence */
+
+
+/* Read-only lifecycle summaries of existing monitoring views. */
+
+function vxCopyMonitoringSummary(sourceId, targetId) {
+    const source = document.getElementById(sourceId);
+    const target = document.getElementById(targetId);
+
+    target.replaceChildren();
+
+    if (!source) {
+        target.textContent = "Monitoring unavailable.";
+        return;
+    }
+
+    const rows = Array.from(
+        source.querySelectorAll(".data-row")
+    );
+
+    if (rows.length === 0) {
+        const message = source.textContent.trim();
+
+        target.textContent =
+            message.slice(0, 500)
+            || "Monitoring unavailable.";
+
+        return;
+    }
+
+    for (const row of rows.slice(0, 10)) {
+        const label = row.querySelector("span");
+        const value = row.querySelector("strong");
+
+        if (!label || !value) continue;
+
+        const copy = document.createElement("div");
+        copy.className = "vx-summary-row";
+
+        const heading = document.createElement("span");
+        heading.textContent =
+            label.textContent.trim().slice(0, 120);
+
+        const metric = document.createElement("strong");
+        metric.textContent =
+            value.textContent.trim().slice(0, 120);
+
+        copy.append(heading, metric);
+        target.append(copy);
+    }
+
+    if (!target.childNodes.length) {
+        target.textContent = "Monitoring unavailable.";
+    }
+}
+
+function vxSyncLifecycleOverview() {
+    const count = document.getElementById(
+        "unresolvedRecoveries"
+    );
+
+    $("vxRecoveryCount").textContent =
+        count?.textContent.trim() || "—";
+
+    vxCopyMonitoringSummary(
+        "aslfrStatus",
+        "vxRecoverySummary"
+    );
+
+    vxCopyMonitoringSummary(
+        "acrrCollectionStatus",
+        "vxRemediationSummary"
+    );
+
+    vxCopyMonitoringSummary(
+        "cadrStatus",
+        "vxRotationSummary"
+    );
+}
+
+function vxInitializeLifecycleOverview() {
+    const ids = [
+        "unresolvedRecoveries",
+        "aslfrStatus",
+        "acrrCollectionStatus",
+        "cadrStatus"
+    ];
+
+    const observer = new MutationObserver(
+        vxSyncLifecycleOverview
+    );
+
+    for (const id of ids) {
+        const node = document.getElementById(id);
+
+        if (!node) {
+            throw new Error(
+                "Missing lifecycle monitoring source"
+            );
+        }
+
+        observer.observe(node, {
+            childList: true,
+            characterData: true,
+            subtree: true
+        });
+    }
+
+    vxSyncLifecycleOverview();
+}
+
+
+/* Read-only SOC intelligence summaries. */
+
+
+function vxCopyHealthSourceSummary() {
+    const origin = document.getElementById("sourceStatus");
+    const target = document.getElementById("vxSOCSourceSummary");
+
+    if (!origin || !target) return;
+
+    target.replaceChildren();
+
+    const rows = Array.from(
+        origin.querySelectorAll(".data-row")
+    );
+
+    let rendered = 0;
+
+    for (const row of rows.slice(0, 20)) {
+        const children = Array.from(row.children);
+
+        if (children.length < 2) continue;
+
+        const name = children[0].textContent.trim();
+        const state = children[1].textContent.trim();
+
+        if (!name || !state) continue;
+
+        const output = document.createElement("div");
+        output.className = "data-row";
+
+        const label = document.createElement("span");
+        label.textContent = name;
+
+        const status = document.createElement("strong");
+        status.textContent = state;
+
+        output.append(label, status);
+        target.append(output);
+
+        rendered++;
+    }
+
+    if (!rendered) {
+        target.textContent =
+            origin.textContent.trim().slice(0, 500)
+            || "Monitoring unavailable.";
+    }
+}
+
+function vxSyncSOCIntelligence() {
+    $("vxSOCPending").textContent =
+        $("pendingEvents").textContent.trim() || "—";
+
+    $("vxSOCSources").textContent =
+        $("availableSources").textContent.trim() || "—";
+
+    vxCopyMonitoringSummary(
+        "eventStatus",
+        "vxSOCEventSummary"
+    );
+
+    vxCopyMonitoringSummary(
+        "aiMonitoringStatus",
+        "vxSOCAIStatus"
+    );
+
+    vxCopyHealthSourceSummary();
+}
+
+function vxInitializeSOCIntelligence() {
+    const ids = [
+        "pendingEvents",
+        "availableSources",
+        "eventStatus",
+        "aiMonitoringStatus",
+        "sourceStatus"
+    ];
+
+    const observer = new MutationObserver(
+        vxSyncSOCIntelligence
+    );
+
+    for (const id of ids) {
+        const element = document.getElementById(id);
+
+        if (!element) {
+            throw new Error(
+                "Missing SOC monitoring source"
+            );
+        }
+
+        observer.observe(element, {
+            childList: true,
+            characterData: true,
+            subtree: true
+        });
+    }
+
+    vxSyncSOCIntelligence();
+}
+
+const vxComponentRecords = new Map();
+
+let vxCollectionMessage =
+    "Awaiting authenticated monitoring";
+
+function vxSlotKey(formation, layer, role) {
+    return `${formation}:${layer}:${role}`;
+}
+
+
+function vxReportedState(status) {
+    if (
+        typeof status === "string"
+        && status.trim().toLowerCase() === "compromised"
+    ) {
+        return "failed";
+    }
+
+    return vxOriginalReportedState(status);
+}
+
+function vxOriginalReportedState(status) {
+    const value = String(status).trim().toLowerCase();
+
+    if (value === "healthy") return "healthy";
+
+    if (value === "degraded") return "degraded";
+
+    if (
+        value === "failed" ||
+        value === "unhealthy" ||
+        value === "offline"
+    ) return "failed";
+
+    return "unknown";
+}
+
+function vxRenderComponentInspector() {
+    const formation = $("vxFormationSelect").value;
+    const layer = $("vxLayerSelect").value;
+    const role = $("vxRoleSelect").value;
+
+    const key = vxSlotKey(formation, layer, role);
+    const matches = vxComponentRecords.get(key) || [];
+    const record = matches.length === 1 ? matches[0] : null;
+
+    const status = $("vxComponentStatus");
+
+    $("vxComponentIdentity").textContent =
+        record ? record.component_id : "—";
+
+    $("vxComponentRole").textContent =
+        record ? record.role : "—";
+
+    status.textContent =
+        matches.length > 1
+            ? "Ambiguous component records"
+            : record
+                ? record.status
+                : "Unavailable";
+
+    status.dataset.state =
+        matches.length > 1
+            ? "ambiguous"
+            : record
+                ? vxReportedState(record.status)
+                : "unknown";
+
+    $("vxComponentCollection").textContent =
+        vxCollectionMessage;
+
+    for (const marker of
+        document.querySelectorAll("[data-vx-role]")) {
+
+        const markerKey = vxSlotKey(
+            marker.dataset.vxFormation,
+            marker.dataset.vxLayer,
+            marker.dataset.vxRole
+        );
+
+        const entries =
+            vxComponentRecords.get(markerKey) || [];
+
+        marker.dataset.vxState =
+            entries.length > 1
+                ? "ambiguous"
+                : entries.length === 1
+                    ? vxReportedState(entries[0].status)
+                    : "unknown";
+
+        marker.dataset.vxSelected =
+            String(markerKey === key);
+    }
+}
+
+function vxClearComponentIntelligence(message) {
+    vxComponentRecords.clear();
+
+    vxCollectionMessage =
+        String(message || "Component data unavailable.");
+
+    vxRenderComponentInspector();
+}
+
+function vxUpdateComponentIntelligence(result) {
+    vxComponentRecords.clear();
+
+    const live = result?.live;
+
+    if (
+        live?.available !== true ||
+        !Array.isArray(live.data?.components)
+    ) {
+        vxClearComponentIntelligence(
+            "Live component data unavailable."
+        );
+        return;
+    }
+
+    for (const item of live.data.components) {
+        if (
+            !item ||
+            typeof item !== "object" ||
+            typeof item.component_id !== "string" ||
+            typeof item.formation !== "string" ||
+            typeof item.role !== "string" ||
+            typeof item.status !== "string"
+        ) continue;
+
+        const formation = item.formation.toLowerCase();
+        const layer = Number(item.layer_id);
+        const role = item.role.toUpperCase();
+
+        if (
+            !["primary", "secondary"].includes(formation) ||
+            !Number.isInteger(layer) ||
+            layer < 1 ||
+            layer > 8 ||
+            !["ACTIVE", "STANDBY"].includes(role) ||
+            !item.component_id.trim() ||
+            !item.status.trim()
+        ) continue;
+
+        const key = vxSlotKey(formation, layer, role);
+        const records = vxComponentRecords.get(key) || [];
+
+        records.push({
+            component_id: item.component_id,
+            role: role,
+            status: item.status
+        });
+
+        vxComponentRecords.set(key, records);
+    }
+
+    vxCollectionMessage =
+        "Authenticated best-effort live snapshot";
+
+    vxRenderComponentInspector();
+}
+
+function vxInitializeComponentIntelligence() {
+    for (const id of [
+        "vxFormationSelect",
+        "vxLayerSelect",
+        "vxRoleSelect"
+    ]) {
+        $(id).addEventListener(
+            "change",
+            vxRenderComponentInspector
+        );
+    }
+
+    for (const marker of
+        document.querySelectorAll("[data-vx-role]")) {
+
+        marker.addEventListener("click", event => {
+            event.preventDefault();
+            event.stopPropagation();
+
+            $("vxFormationSelect").value =
+                marker.dataset.vxFormation;
+
+            $("vxLayerSelect").value =
+                marker.dataset.vxLayer;
+
+            $("vxRoleSelect").value =
+                marker.dataset.vxRole;
+
+            vxRenderComponentInspector();
+
+            $("vxComponentInspector").scrollIntoView({
+                block: "nearest",
+                behavior: "instant"
+            });
+        });
+    }
+
+    vxRenderComponentInspector();
+}
+
 function renderComponents(result) {
+    vxClearComponentIntelligence("Collecting component data.");
     const live = result.live;
 
     if (!live || !live.available || !live.data) {
+        vxClearComponentIntelligence("Live component data unavailable.");
         $("componentTotal").textContent = "—";
         $("componentFormations").textContent =
             "Live component information unavailable.";
@@ -2185,6 +4241,7 @@ function renderComponents(result) {
             ` Persisted records: ${persisted.data.total}. ` +
             "Persisted and live snapshots are collected separately.";
     }
+    vxUpdateComponentIntelligence(result);
 }
 
 function renderFormations(result) {
@@ -4949,6 +7006,7 @@ function clearProtectedMonitoring(message) {
     clearACRR(message);
     clearLayer1(message);
     clearLayer2(message);
+    vxClearComponentIntelligence(message);
 }
 
 let dashboardRefreshInProgress = false;
@@ -5178,6 +7236,10 @@ async function collectDashboardSnapshot() {
     button.disabled = false;
     button.textContent = "Refresh Monitoring";
 }
+
+vxInitializeComponentIntelligence();
+vxInitializeLifecycleOverview();
+vxInitializeSOCIntelligence();
 
 $("connectButton").addEventListener("click", () => {
     if (dashboardRefreshInProgress) {
