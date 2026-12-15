@@ -6,6 +6,33 @@ Historical release records describe their original engineering
 baselines. Recorded test counts must not be interpreted as
 current results without revalidation.
 
+## [Unreleased] - Post-closure maintenance
+
+### Dashboard modernization - 15 December 2026
+
+- Completed eight modernization objectives.
+- Recorded 1,397 passing targeted regression cases.
+- Recorded 43,671 passing complete installed regression cases.
+- Recorded 132 Firefox validation check executions.
+- Completed 28 installed runtime checks.
+- Preserved read-only authenticated monitoring.
+- Preserved disabled operational execution authority.
+
+### Portfolio and technical documentation
+
+- Corrected the overall development period to
+  14 November - 14 December 2026.
+- Added eight PNG and two SVG visual assets.
+- Added the updated 22-slide technical presentation.
+- Distinguished promotional artwork from actual laboratory captures.
+- Reconciled current documentation with Research Prototype v1.0.
+- Preserved historical release records and application metadata.
+
+No new tagged software release or production authorization
+is implied by these enhancements.
+
+---
+
 ## [1.0.0] - 2026-12-14
 
 Research Prototype v1.0 - consolidated documentation edition.

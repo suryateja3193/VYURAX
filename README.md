@@ -222,6 +222,7 @@ under the following API prefix:
 | `/cadr` | Rotation information |
 | `/events` | Security-event information |
 | `/audit` | Firewall action records |
+| `/acrr` | ACRR remediation and reintegration monitoring |
 | `/layer1` | External perimeter |
 | `/layer2` | Network segmentation |
 | `/layer3` | Identity and access |
@@ -497,6 +498,35 @@ validation of the outstanding operational requirements.
 **VYURAX - Adaptive, Self-Recovering Cybersecurity Defense Architecture**
 
 Research Prototype v1.0 | December 2026
+
+## Post-closure engineering and documentation status
+
+Dashboard modernization completed on 15 December 2026.
+
+| Verification | Accepted result |
+|---|---:|
+| Modernization objectives | 8/8 |
+| Final engineering gates | 6/6 |
+| Targeted dashboard regression | 1,397 passed |
+| Complete installed regression | 43,671 passed |
+| Firefox validation check executions | 132 |
+| Installed runtime checks | 28/28 |
+| Authenticated monitoring endpoints | 17/17 |
+| General monitoring sources | 6/6 |
+
+ACRR monitoring reported four available sources out of five
+because the laboratory journal was not configured.
+
+The 687 verified project files describe the historical
+Phase 9 closure inventory. The subsequent documentation
+audit recorded 698 tracked files.
+
+Research Prototype v1.0 is the documentation edition.
+The application version constant retains 0.3.0.
+
+The primary technical guides have been reconciled with
+the current research scope. Historical release records
+remain preserved.
 
 <!-- VYURAX visual documentation -->
 

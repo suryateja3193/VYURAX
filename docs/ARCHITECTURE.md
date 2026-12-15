@@ -1,4 +1,151 @@
-# Prototype v0.3 - Current release record
+# VYURAX - Architecture
+
+**Current documentation edition:** Research Prototype v1.0
+
+**Overall development period:** 14 November - 14 December 2026.
+
+**Research development status:** All nine revised research-prototype phases completed.
+
+**Post-closure dashboard modernization:** Completed on 15 December 2026.
+
+**Classification:** Internally validated research and controlled laboratory prototype.
+
+**Production deployment decision:** NO-GO.
+
+**Operational execution authority:** Disabled.
+
+Version 1.0 identifies the consolidated research-prototype
+documentation edition. Earlier application version constants
+remain unchanged. No new tagged application release,
+independent certification or production authorization is implied.
+
+The current sections supersede conflicting status statements
+in the historical reference material. Historical measurements
+remain applicable only to their original engineering baselines.
+
+## Current integrated defensive architecture
+
+VYURAX uses two coordinated logical defensive formations.
+
+| Formation | Direction | Logical components |
+|---|---|---:|
+| Chakravyuham | Clockwise, Layer 1 to Layer 8 | 16 |
+| Chakrashakata | Anticlockwise, Layer 8 to Layer 1 | 16 |
+| Total | Two distinct coordination scopes | 32 |
+
+Each formation contains eight layers with one active and one
+standby logical component per layer.
+
+### Eight-layer engineering architecture
+
+| Layer | Security responsibility | Engineering reference |
+|---|---|---|
+| 1 | External Perimeter Defense | Health, telemetry and firewall policy contracts |
+| 2 | Network Segmentation and Traffic Control | [Architecture](LAYER2_ARCHITECTURE.md) |
+| 3 | Identity and Access Security | [Architecture](LAYER3_ARCHITECTURE.md) |
+| 4 | Endpoint and Workload Security | [Architecture](LAYER4_ARCHITECTURE.md) |
+| 5 | Application Security | [Architecture](LAYER5_ARCHITECTURE.md) |
+| 6 | Data Protection and Privacy | [Architecture](LAYER6_ARCHITECTURE.md) |
+| 7 | Privileged Infrastructure Security | [Architecture](LAYER7_ARCHITECTURE.md) |
+| 8 | Critical Asset Protection | [Architecture](LAYER8_ARCHITECTURE.md) |
+
+All eight layers have completed the controlled research
+engineering scope, including security models, policies,
+validation contracts and integration references.
+
+The 32 logical components do not represent independently
+deployed physical security appliances.
+
+### Recovery and adaptive defense engines
+
+**ASLFR - Autonomous Same-Layer Failover and Recovery**
+
+Provides controlled same-layer and same-formation recovery,
+standby eligibility checks, component fencing and durable
+recovery ownership.
+
+**ACRR - Autonomous Component Remediation and Reintegration**
+
+Provides controlled remediation lifecycle records,
+generation-bound verification, independent approval,
+shared operation ownership and reintegration safeguards.
+
+**CADR - Continuous Adaptive Defensive Rotation**
+
+Provides health-aware and policy-constrained logical
+defensive rotation with formation and layer coordination.
+
+ASLFR and ACRR share ownership safeguards to prevent
+conflicting lifecycle operations. Unresolved ownership
+and reconciliation requirements must not be bypassed.
+
+### Authenticated event infrastructure
+
+EventManager, EventExchange, EventQueue, EventStore and
+IntegrationEngine support authenticated event processing,
+freshness validation, persistent delivery, acknowledgement
+and idempotency safeguards.
+
+Formation event exchange uses HMAC-SHA256 authentication.
+SQLite provides durable event, component and lifecycle state.
+
+Passive Suricata EVE telemetry and dry-run firewall policy
+evaluation do not authorize operational firewall mutation.
+
+### Runtime and SOC monitoring
+
+The integrated FastAPI runtime provides 17 authenticated
+read-only monitoring endpoints.
+
+The modernized SOC dashboard presents formation and component
+status, recovery, rotation, security events, audit records,
+layer-specific observations and AI-security information.
+
+Monitoring snapshots are best-effort and not globally atomic.
+
+### AI advisory architecture
+
+Advisory analysis is separated from deterministic validation,
+policy assessment, independent approval and execution authority.
+
+Live AI inference remains disabled. Reference-provider
+validation does not authorize operational AI execution.
+
+See [AI architecture](PHASE7_AI_ARCHITECTURE.md) and
+[Integrated runtime](PHASE6_INTEGRATED_RUNTIME.md).
+
+### Architecture acceptance boundaries
+
+Logical integration does not establish physical redundancy,
+production high availability, operational trust restoration,
+live enforcement or production-scale security guarantees.
+
+See [Research prototype closure](PHASE9_RESEARCH_PROTOTYPE_CLOSURE.md)
+and [Production boundaries](PHASE9_PRODUCTION_BOUNDARIES.md).
+
+<!-- VYURAX visual documentation -->
+
+## Visual architecture reference
+
+![VYURAX logical architecture](assets/architecture/technical-architecture.svg)
+
+[High-resolution PNG](assets/architecture/technical-architecture.png)
+
+The diagram describes logical coordination, not a verified physical deployment topology. Each of the two formations contains eight security layers with active and standby component roles (32 logical components in total).
+
+### Dual defensive formations
+
+![Actual laboratory dual-formation visualization](assets/dashboard/02-dual-defensive-formations.png)
+
+The screenshot represents reported laboratory component states. Decorative animations do not establish live rotation or failover.
+
+---
+
+## Historical reference: Prototype v0.3 and earlier
+
+The following material describes earlier engineering baselines. Its release-status statements and historical limitations do not describe current v1.0 status.
+
+### Archived Prototype v0.3 release record
 
 **Target release:** Prototype v0.3 (0.3.0)
 
@@ -423,19 +570,3 @@ Historical metadata does not establish current authentication,
 authorization or component trust.
 
 See [ACRR Validation](ACRR_VALIDATION.md).
-
-<!-- VYURAX visual documentation -->
-
-## Visual architecture reference
-
-![VYURAX logical architecture](assets/architecture/technical-architecture.svg)
-
-[High-resolution PNG](assets/architecture/technical-architecture.png)
-
-The diagram describes logical coordination, not a verified physical deployment topology. Each of the two formations contains eight security layers with active and standby component roles (32 logical components in total).
-
-### Dual defensive formations
-
-![Actual laboratory dual-formation visualization](assets/dashboard/02-dual-defensive-formations.png)
-
-The screenshot represents reported laboratory component states. Decorative animations do not establish live rotation or failover.

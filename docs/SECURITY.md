@@ -1,4 +1,112 @@
-# Prototype v0.3 - Current release record
+# VYURAX - Security Architecture and Boundaries
+
+**Current documentation edition:** Research Prototype v1.0
+
+**Overall development period:** 14 November - 14 December 2026.
+
+**Research development status:** All nine revised research-prototype phases completed.
+
+**Post-closure dashboard modernization:** Completed on 15 December 2026.
+
+**Classification:** Internally validated research and controlled laboratory prototype.
+
+**Production deployment decision:** NO-GO.
+
+**Operational execution authority:** Disabled.
+
+Version 1.0 identifies the consolidated research-prototype
+documentation edition. Earlier application version constants
+remain unchanged. No new tagged application release,
+independent certification or production authorization is implied.
+
+The current sections supersede conflicting status statements
+in the historical reference material. Historical measurements
+remain applicable only to their original engineering baselines.
+
+## Current security engineering boundaries
+
+### Security mechanisms
+
+| Control | Implemented research scope |
+|---|---|
+| Event authentication | HMAC-SHA256 |
+| Replay protection | Freshness validation and idempotency |
+| ASLFR | Same-layer and same-formation recovery safeguards |
+| ACRR | Durable ownership, verification and approval contracts |
+| CADR | Health and policy constrained rotation |
+| Persistence | Durable SQLite security and lifecycle records |
+| Monitoring | Authenticated read-only API and dashboard |
+| AI advisory | Deterministic validation and authorization separation |
+
+These controls have been exercised within the recorded
+controlled research engineering scope.
+
+### Credential and monitoring security
+
+Monitoring API credentials must not appear in source control,
+screenshots, recordings, URLs or public documentation.
+
+The accepted dashboard retains the monitoring credential
+in memory rather than persistent browser storage.
+
+Loopback binding and API-key authentication do not replace
+production TLS, managed identities, network isolation or
+secret rotation.
+
+### Evidence and trust boundaries
+
+Synthetic, supplied, historical and operational evidence
+must remain distinguishable.
+
+Evidence consistency does not prove authenticated live health.
+
+Unresolved ownership, generation mismatches, fencing,
+authorization failures and reconciliation requirements
+must not be bypassed.
+
+### AI-security authorization
+
+AI recommendations cannot independently authorize privilege
+changes, security-control modification, remediation,
+trust restoration or operational execution.
+
+Live inference and operational authority remain disabled.
+
+### Publication security review
+
+The recorded publication review included repository and
+historical-object pattern checks and comparisons against
+configured monitoring and event-signing credentials.
+
+No matching configured credential was identified within
+the reviewed scope.
+
+Pattern-based review is not comprehensive certification.
+
+The promotional poster is an AI-generated composition.
+Original authenticated laboratory dashboard captures
+are provided separately.
+
+### Outstanding production requirements
+
+Independent assessment, operational deployment controls,
+risk treatment, authorized pilot validation and an
+accountable production release decision remain necessary.
+
+Production deployment remains NO-GO.
+
+See [Threat model](PHASE9_THREAT_MODEL.md),
+[Supply chain](PHASE9_SUPPLY_CHAIN.md),
+[AI approval](PHASE9_AI_APPROVAL.md) and
+[Operational authorization](PHASE9_OPERATIONAL_AUTHORIZATION.md).
+
+---
+
+## Historical reference: Prototype v0.3 and earlier
+
+The following material describes earlier engineering baselines. Its release-status statements and historical limitations do not describe current v1.0 status.
+
+### Archived Prototype v0.3 release record
 
 **Target release:** Prototype v0.3 (0.3.0)
 

@@ -1,4 +1,134 @@
-# Prototype v0.3 - Current release record
+# VYURAX - Testing and Engineering Validation
+
+**Current documentation edition:** Research Prototype v1.0
+
+**Overall development period:** 14 November - 14 December 2026.
+
+**Research development status:** All nine revised research-prototype phases completed.
+
+**Post-closure dashboard modernization:** Completed on 15 December 2026.
+
+**Classification:** Internally validated research and controlled laboratory prototype.
+
+**Production deployment decision:** NO-GO.
+
+**Operational execution authority:** Disabled.
+
+Version 1.0 identifies the consolidated research-prototype
+documentation edition. Earlier application version constants
+remain unchanged. No new tagged application release,
+independent certification or production authorization is implied.
+
+The current sections supersede conflicting status statements
+in the historical reference material. Historical measurements
+remain applicable only to their original engineering baselines.
+
+## Current engineering validation
+
+### Research-prototype closure baseline
+
+| Verification | Accepted result |
+|---|---:|
+| Revised development phases | 9/9 |
+| Permanent regression tests | 43,671 passed |
+| Project files verified at Phase 9 closure | 687 |
+| Phase 9 major steps | 24/24 |
+| Phase 9 engineering gates | 144/144 |
+
+Accepted development closure commit:
+
+`653e398fbb7640a1dabb61dec03946224bb6bd6f`
+
+Historical file and evidence counts apply to their recorded
+acceptance inventories and are not current repository totals.
+
+### Dashboard modernization validation
+
+| Verification | Accepted result |
+|---|---:|
+| Modernization objectives | 8/8 |
+| Final modernization engineering gates | 6/6 |
+| Targeted dashboard regression | 1,397 passed |
+| Complete candidate regression | 43,671 passed |
+| Complete installed regression | 43,671 passed |
+| Firefox validation check executions | 132 |
+| Installed runtime checks | 28/28 |
+| Authenticated monitoring endpoints | 17/17 |
+| Logical runtime components | 32/32 |
+| General monitoring sources | 6/6 |
+
+The installed complete regression completed in 287.72 seconds
+with no reported failures, errors or skipped cases.
+
+Candidate, installed and targeted results overlap.
+They must not be added together as unique permanent tests.
+
+The Firefox total represents check executions, including
+repeated validation checks.
+
+### Browser and runtime validation
+
+The recorded checks covered authenticated monitoring,
+dashboard interaction, component persistence and restart
+behavior.
+
+The final modernization Firefox validation included a minimum
+top-level content width of 450 pixels. This is not formal
+native-mobile or accessibility certification.
+
+The installed dashboard was subsequently used for authenticated
+Chromium screenshot capture at 1920 x 1080.
+
+### Reproducing regression validation
+
+Use an isolated test environment and sufficient actual
+available filesystem capacity.
+
+```bash
+mkdir -p "$HOME/VYURAX-pytest-tmp"
+test_base=$(mktemp -d "$HOME/VYURAX-pytest-tmp/regression-XXXXXXXX")
+
+env -u VYURAX_MONITORING_API_KEY \
+    -u VYURAX_EVENT_STORE_PATH \
+    -u VYURAX_EVENT_SHARED_SECRET \
+    -u PYTEST_ADDOPTS \
+    python -m pytest -q --basetemp="$test_base/pytest"
+```
+
+Never use an operational database for regression testing.
+Preserve accepted evidence and remove only verified
+disposable test workspaces.
+
+### Validation limitations
+
+Passing regression tests does not establish resistance to
+all attacks, independent security certification or
+production-scale readiness.
+
+Performance measurements apply to their original controlled
+workloads and recorded environments.
+
+See [Comparative results](PHASE8_COMPARATIVE_RESULTS.md),
+[Reproducibility](PHASE8_REPRODUCIBILITY.md) and
+[Research prototype closure](PHASE9_RESEARCH_PROTOTYPE_CLOSURE.md).
+
+<!-- VYURAX visual documentation -->
+
+## Engineering validation visual summary
+
+![VYURAX internal engineering validation](assets/validation/engineering-validation.svg)
+
+[High-resolution PNG](assets/validation/engineering-validation.png)
+
+The final installed regression on 15 December 2026 passed 43,671 tests with zero failures, errors or skips. The candidate browser work recorded 132 check executions, and installed runtime verification recorded 28 passing checks. The 687-file figure is the previously verified Phase 9 baseline, not a current repository file count after adding these assets. These results are bounded laboratory evidence, not proof of universal protection or production readiness.
+
+---
+
+## Historical reference: Prototype v0.3 and earlier
+
+The following material describes earlier engineering baselines. Its release-status statements and historical limitations do not describe current v1.0 status.
+
+### Archived Prototype v0.3 release record
 
 **Target release:** Prototype v0.3 (0.3.0)
 
@@ -354,13 +484,3 @@ Repeated performance measurements recorded 60/60 successful
 lifecycle executions and 7,800/7,800 validated monitoring snapshots.
 
 See [ACRR Validation](ACRR_VALIDATION.md).
-
-<!-- VYURAX visual documentation -->
-
-## Engineering validation visual summary
-
-![VYURAX internal engineering validation](assets/validation/engineering-validation.svg)
-
-[High-resolution PNG](assets/validation/engineering-validation.png)
-
-The final installed regression on 15 December 2026 passed 43,671 tests with zero failures, errors or skips. The candidate browser work recorded 132 check executions, and installed runtime verification recorded 28 passing checks. The 687-file figure is the previously verified Phase 9 baseline, not a current repository file count after adding these assets. These results are bounded laboratory evidence, not proof of universal protection or production readiness.

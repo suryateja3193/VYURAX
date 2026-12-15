@@ -1,4 +1,108 @@
-# Prototype v0.3 - Current release record
+# VYURAX - Implementation Status
+
+**Current documentation edition:** Research Prototype v1.0
+
+**Overall development period:** 14 November - 14 December 2026.
+
+**Research development status:** All nine revised research-prototype phases completed.
+
+**Post-closure dashboard modernization:** Completed on 15 December 2026.
+
+**Classification:** Internally validated research and controlled laboratory prototype.
+
+**Production deployment decision:** NO-GO.
+
+**Operational execution authority:** Disabled.
+
+Version 1.0 identifies the consolidated research-prototype
+documentation edition. Earlier application version constants
+remain unchanged. No new tagged application release,
+independent certification or production authorization is implied.
+
+The current sections supersede conflicting status statements
+in the historical reference material. Historical measurements
+remain applicable only to their original engineering baselines.
+
+## Current implementation status
+
+| Category | Accepted status |
+|---|---|
+| Documentation edition | Research Prototype v1.0 |
+| Revised research phases | 9/9 completed |
+| Defensive formations | 2 |
+| Defensive layers | 8 |
+| Logical components | 32 |
+| Permanent regression | 43,671 passed |
+| Phase 9 verified project files | 687 at closure |
+| Dashboard modernization | 8/8 objectives |
+| Installed runtime verification | 28/28 |
+| Authenticated monitoring | 17/17 endpoints |
+| General monitoring sources | 6/6 |
+| Live AI inference | Disabled |
+| Operational execution authority | Disabled |
+| Production deployment | NO-GO |
+
+### Layer engineering status
+
+| Layer | Controlled research engineering |
+|---|---|
+| External perimeter | Completed |
+| Network segmentation | Completed |
+| Identity and access | Completed |
+| Endpoint and workload | Completed |
+| Application | Completed |
+| Data protection | Completed |
+| Privileged infrastructure | Completed |
+| Critical asset protection | Completed |
+
+Completion means the revised controlled research scope
+has been accepted. It does not mean operational security
+products have been deployed across all eight layers.
+
+### Integrated engineering capabilities
+
+- ASLFR controlled recovery.
+- ACRR remediation and reintegration contracts.
+- CADR constrained defensive rotation.
+- Authenticated formation event exchange.
+- Persistent event and lifecycle coordination.
+- Passive telemetry and dry-run security policy evaluation.
+- Authenticated SOC monitoring.
+- Constrained AI advisory engineering.
+
+### Post-closure enhancements
+
+Dashboard modernization was completed on 15 December 2026
+without increasing the permanent regression inventory.
+
+Public technical documentation subsequently received
+architecture and validation graphics, five authenticated
+laboratory screenshots, a promotional poster and an
+updated 22-slide presentation.
+
+### Version boundaries
+
+The current documentation edition is Research Prototype v1.0.
+
+The application version constant in `backend/app/main.py`
+retains 0.3.0. No new software release tag is implied.
+
+### Future production development
+
+Independent security assessment, production risk treatment,
+deployment hardening, operational authorization and pilot
+acceptance remain future engineering requirements.
+
+See [Research prototype closure](PHASE9_RESEARCH_PROTOTYPE_CLOSURE.md)
+and [Release decision](PHASE9_PROTOTYPE_RELEASE_DECISION.md).
+
+---
+
+## Historical reference: Prototype v0.3 and earlier
+
+The following material describes earlier engineering baselines. Its release-status statements and historical limitations do not describe current v1.0 status.
+
+### Archived Prototype v0.3 release record
 
 **Target release:** Prototype v0.3 (0.3.0)
 

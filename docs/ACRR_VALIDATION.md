@@ -1,3 +1,23 @@
+# VYURAX - ACRR validation scope notice
+
+**Current documentation edition:** Research Prototype v1.0.
+
+The following historical validation record describes
+the original Prototype v0.2 engineering baseline.
+
+Its measurements and lifecycle acceptance results remain
+applicable to their original recorded scope.
+
+For current integrated architecture and testing results,
+see [Architecture](ARCHITECTURE.md) and [Testing](TESTING.md).
+
+Operational remediation and trust restoration remain
+unauthorized.
+
+---
+
+## Historical ACRR validation record
+
 # VYURAX ACRR Validation Report
 
 ## 1. Classification

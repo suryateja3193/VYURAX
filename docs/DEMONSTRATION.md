@@ -1,3 +1,22 @@
+# VYURAX - Demonstration scope notice
+
+**Current documentation edition:** Research Prototype v1.0.
+
+The earlier demonstration guide describes its original
+Prototype v0.3 base release.
+
+For current authenticated dashboard demonstrations, use
+[Deployment](DEPLOYMENT.md) and [Operations](OPERATIONS.md).
+
+See the original [SOC Command Center capture](assets/dashboard/01-command-center-1920x1080.png).
+
+Demonstrations must remain read-only and must not expose
+credentials or imply live autonomous execution.
+
+---
+
+## Historical demonstration guide
+
 # VYURAX Live Automated Recovery Demonstration
 
 ## Classification

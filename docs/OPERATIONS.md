@@ -1,4 +1,143 @@
-# Prototype v0.3 - Current release record
+# VYURAX - SOC Monitoring and Operations
+
+**Current documentation edition:** Research Prototype v1.0
+
+**Overall development period:** 14 November - 14 December 2026.
+
+**Research development status:** All nine revised research-prototype phases completed.
+
+**Post-closure dashboard modernization:** Completed on 15 December 2026.
+
+**Classification:** Internally validated research and controlled laboratory prototype.
+
+**Production deployment decision:** NO-GO.
+
+**Operational execution authority:** Disabled.
+
+Version 1.0 identifies the consolidated research-prototype
+documentation edition. Earlier application version constants
+remain unchanged. No new tagged application release,
+independent certification or production authorization is implied.
+
+The current sections supersede conflicting status statements
+in the historical reference material. Historical measurements
+remain applicable only to their original engineering baselines.
+
+## Current SOC monitoring operations
+
+### Modernized dashboard
+
+The current interface provides:
+
+- SOC Command Center and monitoring-source health.
+- Dual defensive formation visualization.
+- Defense Component Explorer.
+- ASLFR recovery information.
+- ACRR remediation and reintegration observations.
+- CADR defensive rotation information.
+- Security events and firewall audit records.
+- Layer-specific security observations.
+- SOC intelligence and AI advisory status.
+
+The interface is read-only and does not authorize security
+state changes.
+
+### Controlled local startup
+
+From the repository root, with the configured virtual
+environment and required runtime variables available:
+
+```bash
+python -m uvicorn backend.app.runtime:create_runtime_app \
+    --factory --host 127.0.0.1 --port 8000
+```
+
+Open `http://127.0.0.1:8000/` in a local browser.
+
+Enter the configured monitoring API key through the intended
+authentication interface. Never include credentials in
+screenshots, URLs, terminal recordings or public documentation.
+
+Stop the foreground runtime using Ctrl+C.
+
+### Accepted laboratory monitoring reference
+
+| Observation | Recorded result |
+|---|---|
+| Defensive formations | 2 |
+| Defensive layers | 8 |
+| Logical components | 32/32 |
+| Authenticated monitoring endpoints | 17/17 |
+| General monitoring sources | 6/6 |
+| ACRR monitoring sources | 4/5 |
+| Live AI inference | Disabled |
+| Operational execution authority | Disabled |
+
+The unavailable ACRR source reported
+`LABORATORY_JOURNAL_NOT_CONFIGURED`.
+
+Do not interpret four available ACRR sources as full
+availability of all five sources.
+
+### Monitoring interpretation
+
+Healthy monitoring interfaces do not independently prove
+healthy operational defenses.
+
+Missing, stale, unknown and unconfigured evidence must
+remain distinguishable from verified observations.
+
+Zero pending events or unresolved recoveries does not prove
+the absence of real-world security incidents.
+
+### Persistence and recovery boundaries
+
+The isolated runtime validation verified logical component
+persistence after restart.
+
+This is not production disaster recovery acceptance.
+
+Preserve runtime databases and historical evidence.
+Use separate disposable databases for controlled validation.
+
+Monitoring does not authorize live failover, firewall
+mutation, automatic defensive rotation, remediation,
+reintegration or operational trust restoration.
+
+See [Deployment](DEPLOYMENT.md), [Security](SECURITY.md) and
+[Operational authorization](PHASE9_OPERATIONAL_AUTHORIZATION.md).
+
+<!-- VYURAX visual documentation -->
+
+## SOC dashboard visual reference
+
+The following screenshots were captured from the authenticated isolated laboratory runtime of the installed dashboard on 15 December 2026. Credential input was cleared before capture. The interface is read-only.
+
+### Command center
+
+![SOC command center](assets/dashboard/01-command-center-1920x1080.png)
+
+### Component explorer
+
+![Defense component explorer](assets/dashboard/03-defense-component-explorer.png)
+
+### Recovery and adaptive defense
+
+![Recovery and adaptive defense monitoring](assets/dashboard/04-recovery-adaptive-defense.png)
+
+### SOC intelligence center
+
+![SOC intelligence and AI advisory](assets/dashboard/05-soc-intelligence-center.png)
+
+ACRR orchestration is not configured in this laboratory capture. AI live inference and production operational execution remain disabled. Reported component health is not independent proof of component integrity.
+
+---
+
+## Historical reference: Prototype v0.3 and earlier
+
+The following material describes earlier engineering baselines. Its release-status statements and historical limitations do not describe current v1.0 status.
+
+### Archived Prototype v0.3 release record
 
 **Target release:** Prototype v0.3 (0.3.0)
 
@@ -415,27 +554,3 @@ and increased latency in the measured workload.
 This is not a production capacity guarantee.
 
 See [ACRR Validation](ACRR_VALIDATION.md).
-
-<!-- VYURAX visual documentation -->
-
-## SOC dashboard visual reference
-
-The following screenshots were captured from the authenticated isolated laboratory runtime of the installed dashboard on 15 December 2026. Credential input was cleared before capture. The interface is read-only.
-
-### Command center
-
-![SOC command center](assets/dashboard/01-command-center-1920x1080.png)
-
-### Component explorer
-
-![Defense component explorer](assets/dashboard/03-defense-component-explorer.png)
-
-### Recovery and adaptive defense
-
-![Recovery and adaptive defense monitoring](assets/dashboard/04-recovery-adaptive-defense.png)
-
-### SOC intelligence center
-
-![SOC intelligence and AI advisory](assets/dashboard/05-soc-intelligence-center.png)
-
-ACRR orchestration is not configured in this laboratory capture. AI live inference and production operational execution remain disabled. Reported component health is not independent proof of component integrity.

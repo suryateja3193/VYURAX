@@ -1,4 +1,112 @@
-# Prototype v0.3 - Current release record
+# VYURAX - Controlled Laboratory Deployment
+
+**Current documentation edition:** Research Prototype v1.0
+
+**Overall development period:** 14 November - 14 December 2026.
+
+**Research development status:** All nine revised research-prototype phases completed.
+
+**Post-closure dashboard modernization:** Completed on 15 December 2026.
+
+**Classification:** Internally validated research and controlled laboratory prototype.
+
+**Production deployment decision:** NO-GO.
+
+**Operational execution authority:** Disabled.
+
+Version 1.0 identifies the consolidated research-prototype
+documentation edition. Earlier application version constants
+remain unchanged. No new tagged application release,
+independent certification or production authorization is implied.
+
+The current sections supersede conflicting status statements
+in the historical reference material. Historical measurements
+remain applicable only to their original engineering baselines.
+
+## Current controlled laboratory deployment
+
+### Reference environment
+
+| Component | Configuration |
+|---|---|
+| Operating system | Kali Linux |
+| Python | 3.14.7 |
+| Backend | FastAPI and Uvicorn |
+| Persistence | SQLite |
+| Frontend | HTML, CSS and JavaScript |
+| Telemetry | Passive Suricata EVE ingestion |
+
+For a new isolated development environment:
+
+```bash
+python3 -m venv venv
+source venv/bin/activate
+python -m pip install -r requirements.txt -c constraints-kali-py314.txt
+python -m pip check
+```
+
+Do not recreate an existing accepted virtual environment
+unnecessarily.
+
+### Runtime configuration
+
+| Environment variable | Requirement |
+|---|---|
+| VYURAX_EVENT_STORE_PATH | Authorized absolute SQLite database path |
+| VYURAX_EVENT_SHARED_SECRET | At least 32 bytes of hexadecimal-encoded secret material |
+| VYURAX_MONITORING_API_KEY | Separately managed monitoring credential |
+
+Generate unique local credentials and keep them outside
+version control. Never use public test credentials for
+operational purposes.
+
+### Runtime startup
+
+```bash
+python -m uvicorn backend.app.runtime:create_runtime_app \
+    --factory --host 127.0.0.1 --port 8000
+```
+
+Open `http://127.0.0.1:8000/` locally.
+
+Loopback binding is intentional. Public network exposure
+requires a separate authorized deployment and security design.
+
+### Acceptance expectations
+
+The accepted isolated runtime contained 32 logical components,
+17 authenticated monitoring endpoints and six available
+general monitoring sources.
+
+Missing and incorrect credentials must be rejected.
+Persistence and monitoring behavior must be revalidated
+after relevant software or configuration changes.
+
+### Storage and data protection
+
+Evaluate actual available storage before significant test
+or deployment work. Preserve accepted evidence, existing
+runtime databases and recovery-critical records.
+
+Use separate disposable databases for controlled testing.
+
+### Deployment restrictions
+
+Production deployment, operational AI execution and live
+autonomous security actions remain unauthorized.
+
+See [Deployment requirements](PHASE9_DEPLOYMENT_REQUIREMENTS.md),
+[Service isolation](PHASE9_SERVICE_ISOLATION.md),
+[Backup and restore](PHASE9_BACKUP_RESTORE.md) and
+[Production boundaries](PHASE9_PRODUCTION_BOUNDARIES.md).
+
+---
+
+## Historical reference: Prototype v0.3 and earlier
+
+The following material describes earlier engineering baselines. Its release-status statements and historical limitations do not describe current v1.0 status.
+
+### Archived Prototype v0.3 release record
 
 **Target release:** Prototype v0.3 (0.3.0)
 
