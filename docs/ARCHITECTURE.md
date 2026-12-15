@@ -1,5 +1,91 @@
 # VYURAX - Architecture
 
+<!-- VYURAX_POST_NAVIGATION_ACCEPTANCE_20261215 -->
+## Latest accepted navigation and runtime update — 15 December 2026
+
+This dated update supersedes earlier current-status figures in this
+document. Historical release and phase-acceptance records remain
+unchanged and must be interpreted in their original engineering context.
+
+| Current engineering metric | Accepted result |
+|---|---|
+| Documentation edition | Research Prototype v1.0 |
+| Revised research roadmap | 9/9 phases completed |
+| Complete regression | 43,673 passing tests |
+| Candidate Firefox navigation checks | 310/310 |
+| Installed Firefox navigation checks | 158/158 |
+| Combined automated navigation check executions | 468/468 |
+| User-confirmed manual navigation acceptance | 10/10 |
+| Registered authenticated monitoring endpoints | 18/18 |
+| Observed frontend monitoring routes | 17 |
+| Sidebar navigation targets | 19/19 |
+| Tracked repository files | 699 |
+| Defensive formations | 2 |
+| Defensive layers | 8 |
+| Logical defensive components | 32 |
+| Navigation engineering gates | 6/6 |
+| Operational execution authority | Disabled |
+| Production deployment decision | NO-GO |
+
+Accepted navigation implementation commit:
+
+`5f7bf98ec053b0ba2b64276c871b8fb031ff3d3b`
+
+The navigation correction modifies the frontend and introduces two
+permanent regression tests. No backend source changes were made.
+
+The earlier Phase 9 result of 43,671 passing tests and 687 verified
+project files remains a historical acceptance record. The latest
+43,673-test result was obtained during navigation correction and
+subsequently reused after candidate fingerprint reconciliation.
+
+The documentation edition remains v1.0. Application release metadata
+was not changed by this navigation correction.
+
+### Navigation architecture
+
+The frontend uses section-targeted navigation with scroll-position
+synchronization, dynamic viewport offsets, responsive sidebar
+positioning and a single active current-location indicator.
+
+Navigation changes affect presentation and page movement only.
+They do not authorize recovery, remediation, defensive rotation,
+firewall enforcement or AI-directed operational actions.
+
+
+### Verified monitoring endpoint inventory
+
+All routes below use HTTP GET and the established monitoring
+authentication boundary.
+
+| Endpoint | Validated HTTP response |
+|---|---|
+| `/api/v1/monitoring/health` | 200 |
+| `/api/v1/monitoring/overview` | 200 |
+| `/api/v1/monitoring/components` | 200 |
+| `/api/v1/monitoring/formations` | 200 |
+| `/api/v1/monitoring/aslfr` | 200 |
+| `/api/v1/monitoring/acrr` | 200 |
+| `/api/v1/monitoring/cadr` | 200 |
+| `/api/v1/monitoring/events` | 200 |
+| `/api/v1/monitoring/audit` | 200 |
+| `/api/v1/monitoring/layer1` | 200 |
+| `/api/v1/monitoring/layer2` | 200 |
+| `/api/v1/monitoring/layer3` | 200 |
+| `/api/v1/monitoring/layer4` | 200 |
+| `/api/v1/monitoring/layer5` | 200 |
+| `/api/v1/monitoring/layer6` | 200 |
+| `/api/v1/monitoring/layer7` | 200 |
+| `/api/v1/monitoring/layer8` | 200 |
+| `/api/v1/monitoring/ai` | 200 |
+
+The observed frontend collection included every listed route except
+`/api/v1/monitoring/overview`. The overview route passed direct
+authenticated HTTP validation.
+<!-- END VYURAX_POST_NAVIGATION_ACCEPTANCE_20261215 -->
+
+
+
 **Current documentation edition:** Research Prototype v1.0
 
 **Overall development period:** 14 November - 14 December 2026.

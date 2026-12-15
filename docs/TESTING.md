@@ -1,5 +1,74 @@
 # VYURAX - Testing and Engineering Validation
 
+<!-- VYURAX_POST_NAVIGATION_ACCEPTANCE_20261215 -->
+## Latest accepted navigation and runtime update — 15 December 2026
+
+This dated update supersedes earlier current-status figures in this
+document. Historical release and phase-acceptance records remain
+unchanged and must be interpreted in their original engineering context.
+
+| Current engineering metric | Accepted result |
+|---|---|
+| Documentation edition | Research Prototype v1.0 |
+| Revised research roadmap | 9/9 phases completed |
+| Complete regression | 43,673 passing tests |
+| Candidate Firefox navigation checks | 310/310 |
+| Installed Firefox navigation checks | 158/158 |
+| Combined automated navigation check executions | 468/468 |
+| User-confirmed manual navigation acceptance | 10/10 |
+| Registered authenticated monitoring endpoints | 18/18 |
+| Observed frontend monitoring routes | 17 |
+| Sidebar navigation targets | 19/19 |
+| Tracked repository files | 699 |
+| Defensive formations | 2 |
+| Defensive layers | 8 |
+| Logical defensive components | 32 |
+| Navigation engineering gates | 6/6 |
+| Operational execution authority | Disabled |
+| Production deployment decision | NO-GO |
+
+Accepted navigation implementation commit:
+
+`5f7bf98ec053b0ba2b64276c871b8fb031ff3d3b`
+
+The navigation correction modifies the frontend and introduces two
+permanent regression tests. No backend source changes were made.
+
+The earlier Phase 9 result of 43,671 passing tests and 687 verified
+project files remains a historical acceptance record. The latest
+43,673-test result was obtained during navigation correction and
+subsequently reused after candidate fingerprint reconciliation.
+
+The documentation edition remains v1.0. Application release metadata
+was not changed by this navigation correction.
+
+### Navigation validation evidence
+
+The navigation candidate passed all 310 browser check executions at
+1366, 1024, 768 and 450 pixel viewport widths.
+
+The installed authenticated runtime passed 158 browser check executions
+at 1366 and 450 pixel viewport widths.
+
+The complete regression execution returned 43,673 passing tests,
+zero failures, zero errors and zero skipped tests in 397.87 seconds.
+
+The two newly introduced permanent tests verify navigation target
+integrity and source-level synchronization contracts.
+
+The complete regression evidence was reused after candidate fingerprint
+verification. Both permanent navigation tests were rerun successfully.
+
+The 468 browser checks are separate behavioral check executions, not
+468 additional unique permanent regression tests.
+
+The user subsequently confirmed all ten manual navigation acceptance
+checks. Exact 390 pixel viewport behavior was not established by this
+navigation validation exercise.
+<!-- END VYURAX_POST_NAVIGATION_ACCEPTANCE_20261215 -->
+
+
+
 **Current documentation edition:** Research Prototype v1.0
 
 **Overall development period:** 14 November - 14 December 2026.

@@ -1,5 +1,101 @@
 # VYURAX - SOC Monitoring and Operations
 
+<!-- VYURAX_POST_NAVIGATION_ACCEPTANCE_20261215 -->
+## Latest accepted navigation and runtime update — 15 December 2026
+
+This dated update supersedes earlier current-status figures in this
+document. Historical release and phase-acceptance records remain
+unchanged and must be interpreted in their original engineering context.
+
+| Current engineering metric | Accepted result |
+|---|---|
+| Documentation edition | Research Prototype v1.0 |
+| Revised research roadmap | 9/9 phases completed |
+| Complete regression | 43,673 passing tests |
+| Candidate Firefox navigation checks | 310/310 |
+| Installed Firefox navigation checks | 158/158 |
+| Combined automated navigation check executions | 468/468 |
+| User-confirmed manual navigation acceptance | 10/10 |
+| Registered authenticated monitoring endpoints | 18/18 |
+| Observed frontend monitoring routes | 17 |
+| Sidebar navigation targets | 19/19 |
+| Tracked repository files | 699 |
+| Defensive formations | 2 |
+| Defensive layers | 8 |
+| Logical defensive components | 32 |
+| Navigation engineering gates | 6/6 |
+| Operational execution authority | Disabled |
+| Production deployment decision | NO-GO |
+
+Accepted navigation implementation commit:
+
+`5f7bf98ec053b0ba2b64276c871b8fb031ff3d3b`
+
+The navigation correction modifies the frontend and introduces two
+permanent regression tests. No backend source changes were made.
+
+The earlier Phase 9 result of 43,671 passing tests and 687 verified
+project files remains a historical acceptance record. The latest
+43,673-test result was obtained during navigation correction and
+subsequently reused after candidate fingerprint reconciliation.
+
+The documentation edition remains v1.0. Application release metadata
+was not changed by this navigation correction.
+
+### Dashboard operation
+
+Open the local dashboard at http://127.0.0.1:8000/ and provide the
+configured monitoring API key through the dashboard authentication
+interface.
+
+The navigation sidebar remains accessible while scrolling. Selecting
+a navigation target moves the page to that section and updates the
+active navigation indicator. Manual scrolling also synchronizes the
+highlighted navigation item.
+
+The final recorded live runtime session successfully started, served
+the corrected frontend, repeatedly collected monitoring data and
+shut down gracefully with exit code zero.
+
+The last recorded filesystem utilization was 76.70 percent, with
+21.789 GiB of actual available storage. The mandatory 10 GiB reserve
+was satisfied, but the routine 70 percent cleanup threshold remained
+exceeded. Broader storage reconciliation remains outstanding.
+
+
+### Verified monitoring endpoint inventory
+
+All routes below use HTTP GET and the established monitoring
+authentication boundary.
+
+| Endpoint | Validated HTTP response |
+|---|---|
+| `/api/v1/monitoring/health` | 200 |
+| `/api/v1/monitoring/overview` | 200 |
+| `/api/v1/monitoring/components` | 200 |
+| `/api/v1/monitoring/formations` | 200 |
+| `/api/v1/monitoring/aslfr` | 200 |
+| `/api/v1/monitoring/acrr` | 200 |
+| `/api/v1/monitoring/cadr` | 200 |
+| `/api/v1/monitoring/events` | 200 |
+| `/api/v1/monitoring/audit` | 200 |
+| `/api/v1/monitoring/layer1` | 200 |
+| `/api/v1/monitoring/layer2` | 200 |
+| `/api/v1/monitoring/layer3` | 200 |
+| `/api/v1/monitoring/layer4` | 200 |
+| `/api/v1/monitoring/layer5` | 200 |
+| `/api/v1/monitoring/layer6` | 200 |
+| `/api/v1/monitoring/layer7` | 200 |
+| `/api/v1/monitoring/layer8` | 200 |
+| `/api/v1/monitoring/ai` | 200 |
+
+The observed frontend collection included every listed route except
+`/api/v1/monitoring/overview`. The overview route passed direct
+authenticated HTTP validation.
+<!-- END VYURAX_POST_NAVIGATION_ACCEPTANCE_20261215 -->
+
+
+
 **Current documentation edition:** Research Prototype v1.0
 
 **Overall development period:** 14 November - 14 December 2026.
