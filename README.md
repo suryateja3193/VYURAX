@@ -11,7 +11,7 @@ and constrained AI-assisted security analysis.
 | Project information | Details |
 |---|---|
 | Documentation version | Research Prototype v1.0 |
-| Development period | 25 November - 14 December 2026 |
+| Development period | 14 November - 14 December 2026 |
 | Development status | Revised research-prototype roadmap completed |
 | Development phases | 9/9 |
 | Defensive formations | 2 |
