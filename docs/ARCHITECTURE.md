@@ -656,3 +656,16 @@ Historical metadata does not establish current authentication,
 authorization or component trust.
 
 See [ACRR Validation](ACRR_VALIDATION.md).
+
+## Post-navigation portfolio synchronization
+
+Updated architectural visual references:
+
+- [Technical architecture SVG](assets/architecture/technical-architecture.svg)
+- [Technical architecture PNG](assets/architecture/technical-architecture.png)
+- [Dual defensive formations](assets/dashboard/02-dual-defensive-formations.png)
+- [Component explorer](assets/dashboard/03-defense-component-explorer.png)
+
+These resources represent two eight-layer formations and 32
+logical active and standby defensive components within the
+accepted research-prototype scope.

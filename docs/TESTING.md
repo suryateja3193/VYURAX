@@ -553,3 +553,20 @@ Repeated performance measurements recorded 60/60 successful
 lifecycle executions and 7,800/7,800 validated monitoring snapshots.
 
 See [ACRR Validation](ACRR_VALIDATION.md).
+
+## Post-navigation portfolio synchronization
+
+| Validation measure | Accepted result |
+|---|---:|
+| Complete regression | 43,673 passed |
+| Authenticated backend monitoring routes | 18/18 |
+| Observed frontend monitoring routes | 17 |
+| Automated navigation acceptance | 468/468 |
+| Manual navigation acceptance | 10/10 |
+
+- [Engineering validation SVG](assets/validation/engineering-validation.svg)
+- [Engineering validation PNG](assets/validation/engineering-validation.png)
+
+The five dashboard captures were verified against the accepted
+screenshot closure. This documentation-only change does not
+constitute a new regression or independent security assessment.

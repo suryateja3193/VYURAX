@@ -656,3 +656,27 @@ These visuals are research-prototype documentation, not independent certificatio
 [Download the 22-slide VYURAX research prototype presentation (PPTX)](docs/assets/presentations/VYURAX_Research_Prototype_v1_Updated.pptx)
 
 The presentation describes the internally validated research prototype and its laboratory operating boundaries.
+
+## Post-navigation portfolio synchronization
+
+The portfolio reflects the accepted Research Prototype v1.0
+engineering and dashboard navigation baseline.
+
+- Research-prototype phases: 9/9 completed.
+- Complete regression: 43,673 passing tests.
+- Authenticated backend monitoring routes: 18/18.
+- Observed frontend monitoring routes: 17.
+- Automated navigation acceptance: 468/468.
+- Manual navigation acceptance: 10/10.
+- Logical defensive components: 32.
+
+Updated resources:
+
+- [Promotional poster](docs/assets/branding/vyurax-poster.png)
+- [Technical architecture](docs/assets/architecture/technical-architecture.svg)
+- [Engineering validation](docs/assets/validation/engineering-validation.svg)
+- [SOC command center](docs/assets/dashboard/01-command-center-1920x1080.png)
+- [Research presentation](docs/assets/presentations/VYURAX_Research_Prototype_v1_Updated.pptx)
+
+VYURAX remains an internally validated research prototype,
+not a production-authorized deployment.

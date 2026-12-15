@@ -650,3 +650,17 @@ and increased latency in the measured workload.
 This is not a production capacity guarantee.
 
 See [ACRR Validation](ACRR_VALIDATION.md).
+
+## Post-navigation portfolio synchronization
+
+Accepted authenticated laboratory dashboard captures:
+
+- [SOC command center](assets/dashboard/01-command-center-1920x1080.png)
+- [Dual defensive formations](assets/dashboard/02-dual-defensive-formations.png)
+- [Component explorer](assets/dashboard/03-defense-component-explorer.png)
+- [Recovery and adaptive defense](assets/dashboard/04-recovery-adaptive-defense.png)
+- [SOC intelligence center](assets/dashboard/05-soc-intelligence-center.png)
+
+The dashboard remains a read-only monitoring interface.
+Operational execution authority and production authorization
+remain outside the accepted scope.
