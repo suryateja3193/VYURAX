@@ -423,3 +423,19 @@ Historical metadata does not establish current authentication,
 authorization or component trust.
 
 See [ACRR Validation](ACRR_VALIDATION.md).
+
+<!-- VYURAX visual documentation -->
+
+## Visual architecture reference
+
+![VYURAX logical architecture](assets/architecture/technical-architecture.svg)
+
+[High-resolution PNG](assets/architecture/technical-architecture.png)
+
+The diagram describes logical coordination, not a verified physical deployment topology. Each of the two formations contains eight security layers with active and standby component roles (32 logical components in total).
+
+### Dual defensive formations
+
+![Actual laboratory dual-formation visualization](assets/dashboard/02-dual-defensive-formations.png)
+
+The screenshot represents reported laboratory component states. Decorative animations do not establish live rotation or failover.

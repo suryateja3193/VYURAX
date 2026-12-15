@@ -497,3 +497,41 @@ validation of the outstanding operational requirements.
 **VYURAX - Adaptive, Self-Recovering Cybersecurity Defense Architecture**
 
 Research Prototype v1.0 | December 2026
+
+<!-- VYURAX visual documentation -->
+
+## Visual project overview
+
+The following materials describe Research Prototype v1.0 and the dashboard modernization completed on 15 December 2026. The overall project period is 14 November - 14 December 2026.
+
+### Promotional overview
+
+![VYURAX promotional poster](docs/assets/branding/vyurax-poster.png)
+
+*AI-generated promotional composition; the original laboratory dashboard capture is provided separately below.*
+
+### SOC command center
+
+![Authenticated laboratory dashboard](docs/assets/dashboard/01-command-center-1920x1080.png)
+
+*Read-only monitoring from an isolated laboratory runtime; no live autonomous execution is implied.*
+
+### Technical architecture
+
+![VYURAX logical architecture](docs/assets/architecture/technical-architecture.svg)
+
+[PNG version](docs/assets/architecture/technical-architecture.png) | [Architecture documentation](docs/ARCHITECTURE.md)
+
+### Engineering validation
+
+![VYURAX internal engineering validation](docs/assets/validation/engineering-validation.svg)
+
+[PNG version](docs/assets/validation/engineering-validation.png) | [Testing documentation](docs/TESTING.md) | [Dashboard operations](docs/OPERATIONS.md)
+
+These visuals are research-prototype documentation, not independent certification or production readiness evidence.
+
+### Technical presentation
+
+[Download the 22-slide VYURAX research prototype presentation (PPTX)](docs/assets/presentations/VYURAX_Research_Prototype_v1_Updated.pptx)
+
+The presentation describes the internally validated research prototype and its laboratory operating boundaries.

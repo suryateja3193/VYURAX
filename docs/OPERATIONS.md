@@ -415,3 +415,27 @@ and increased latency in the measured workload.
 This is not a production capacity guarantee.
 
 See [ACRR Validation](ACRR_VALIDATION.md).
+
+<!-- VYURAX visual documentation -->
+
+## SOC dashboard visual reference
+
+The following screenshots were captured from the authenticated isolated laboratory runtime of the installed dashboard on 15 December 2026. Credential input was cleared before capture. The interface is read-only.
+
+### Command center
+
+![SOC command center](assets/dashboard/01-command-center-1920x1080.png)
+
+### Component explorer
+
+![Defense component explorer](assets/dashboard/03-defense-component-explorer.png)
+
+### Recovery and adaptive defense
+
+![Recovery and adaptive defense monitoring](assets/dashboard/04-recovery-adaptive-defense.png)
+
+### SOC intelligence center
+
+![SOC intelligence and AI advisory](assets/dashboard/05-soc-intelligence-center.png)
+
+ACRR orchestration is not configured in this laboratory capture. AI live inference and production operational execution remain disabled. Reported component health is not independent proof of component integrity.

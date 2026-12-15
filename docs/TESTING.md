@@ -354,3 +354,13 @@ Repeated performance measurements recorded 60/60 successful
 lifecycle executions and 7,800/7,800 validated monitoring snapshots.
 
 See [ACRR Validation](ACRR_VALIDATION.md).
+
+<!-- VYURAX visual documentation -->
+
+## Engineering validation visual summary
+
+![VYURAX internal engineering validation](assets/validation/engineering-validation.svg)
+
+[High-resolution PNG](assets/validation/engineering-validation.png)
+
+The final installed regression on 15 December 2026 passed 43,671 tests with zero failures, errors or skips. The candidate browser work recorded 132 check executions, and installed runtime verification recorded 28 passing checks. The 687-file figure is the previously verified Phase 9 baseline, not a current repository file count after adding these assets. These results are bounded laboratory evidence, not proof of universal protection or production readiness.
