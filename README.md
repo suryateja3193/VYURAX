@@ -680,3 +680,21 @@ Updated resources:
 
 VYURAX remains an internally validated research prototype,
 not a production-authorized deployment.
+
+## License and Ownership
+
+Copyright (c) 2026 Surya Teja Kolli. All rights reserved.
+
+VYURAX is a proprietary cybersecurity research prototype.
+Public repository availability does not constitute an
+open-source license.
+
+Use of the author's original copyrighted materials is subject
+to the terms described in the [LICENSE](LICENSE) file,
+applicable law, and applicable platform terms.
+
+Third-party dependencies and materials remain subject to
+their respective licenses.
+
+VYURAX Research Prototype v1.0 is not authorized for production
+deployment or uncontrolled autonomous operational execution.
