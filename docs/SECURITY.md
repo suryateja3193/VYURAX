@@ -19,7 +19,7 @@ unchanged and must be interpreted in their original engineering context.
 | Registered authenticated monitoring endpoints | 18/18 |
 | Observed frontend monitoring routes | 17 |
 | Sidebar navigation targets | 19/19 |
-| Tracked repository files | 699 |
+| Tracked repository files | 700 (17 December 2026; 699 at navigation baseline) |
 | Defensive formations | 2 |
 | Defensive layers | 8 |
 | Logical defensive components | 32 |
@@ -133,6 +133,19 @@ trust restoration or operational execution.
 Live inference and operational authority remain disabled.
 
 ### Publication security review
+
+**Final publication credential review — 17 December 2026**
+
+The historical Gitleaks scan produced nine generic API-key
+pattern findings. Contextual review classified six as logical
+component dictionary identifiers and three as credential
+revocation test operations.
+
+No genuine credential exposure was identified among these nine
+reviewed findings. This is a scoped internal engineering review,
+not comprehensive independent security certification.
+
+
 
 The recorded publication review included repository and
 historical-object pattern checks and comparisons against

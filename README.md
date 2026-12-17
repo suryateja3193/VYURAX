@@ -19,7 +19,7 @@ unchanged and must be interpreted in their original engineering context.
 | Registered authenticated monitoring endpoints | 18/18 |
 | Observed frontend monitoring routes | 17 |
 | Sidebar navigation targets | 19/19 |
-| Tracked repository files | 699 |
+| Tracked repository files | 700 (17 December 2026; 699 at navigation baseline) |
 | Defensive formations | 2 |
 | Defensive layers | 8 |
 | Logical defensive components | 32 |
@@ -298,7 +298,7 @@ Monitoring capabilities include:
 - Layer-specific security observations.
 - AI-security status and authorization information.
 
-The integrated runtime exposes 17 monitoring endpoints
+The integrated runtime exposes 18 registered monitoring endpoints
 under the following API prefix:
 
 `/api/v1/monitoring/`
